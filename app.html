@@ -137395,18 +137395,20 @@ if (window.__mochiLoaded) window.__mochiLoaded.push("mobile-adapt.js");
 })();
 </script>
 <script>/* inline: desk-icons-v81.js */
-/* v81：桌面第一页图标——① 四象限 ② 日历
+/* v81：桌面第一页图标——① 四象限
    （v92r：阅读室图标 read2 已下架；v93c：心讯功能与图标整体下架）
-   key 说明：qd 复用既有点击监听；cal1 是本模块新加入口键（避免与第三页日历
-   的 data-app 重复，防止「图标顺序恢复」按 key 认领时把别的页图标搬走）。 */
+   v937（用户直派「把世界感知左边的日历图标删掉」）：cal1 是 v81 注入的重复
+   日历入口（空白方框、无内部日程线），已彻底下架——不再注入、清残留节点、
+   剔除布局记忆。第三页正式的 data-app="calendar" 日历（方框内带三条日程
+   短横线）保持不动，日历功能完全不受影响。
+   key 说明：qd 复用既有点击监听。 */
 (function () {
 try {
   if (window.__mochiLoaded) window.__mochiLoaded.push("desk-icons-v81.js");
   var ICONS = {
-    qd: '<svg viewBox="0 0 24 24" fill="none" stroke="#111111" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7.2" height="7.2" rx="1.6"/><rect x="13.3" y="3.5" width="7.2" height="7.2" rx="1.6"/><rect x="3.5" y="13.3" width="7.2" height="7.2" rx="1.6"/><rect x="13.3" y="13.3" width="7.2" height="7.2" rx="1.6"/></svg>',
-    cal1: '<svg viewBox="0 0 24 24" fill="none" stroke="#111111" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2.2"/><path d="M3.5 9.6h17M8.2 2.8v4.2M15.8 2.8v4.2"/></svg>'
+    qd: '<svg viewBox="0 0 24 24" fill="none" stroke="#111111" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7.2" height="7.2" rx="1.6"/><rect x="13.3" y="3.5" width="7.2" height="7.2" rx="1.6"/><rect x="3.5" y="13.3" width="7.2" height="7.2" rx="1.6"/><rect x="13.3" y="13.3" width="7.2" height="7.2" rx="1.6"/></svg>'
   };
-  var NAMES = { qd: '四象限', cal1: '日历' };
+  var NAMES = { qd: '四象限' };
 
   function toast(m) { try { if (window.toast) window.toast(m); } catch (e) {} }
 
@@ -137418,7 +137420,17 @@ try {
     /* v92r（用户直派）：第一页阅读室图标（read2）已下架——
        清掉可能残留的旧节点，并把 'app-read2' 从已保存的桌面布局记忆里剔除 */
     document.querySelectorAll('.app[data-app="read2"]').forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); });
-    try { if (typeof syncDeskLayout === 'function') syncDeskLayout(null, ['app-read2']); } catch (e) {}
+    try { if (typeof syncDeskLayout === 'function') syncDeskLayout(null, ['app-read2']); } catch (eXx) {}
+    /* v937（用户直派「把世界感知左边的日历图标删掉」）：cal1 彻底下架——清掉可能
+       残留的节点，并从桌面布局记忆 / 隐藏图标列表里剔除，避免装修模式或图标顺序
+       恢复把它重新摆回桌面。第三页正式日历 data-app="calendar" 不受影响。 */
+    document.querySelectorAll('.app[data-app="cal1"], .app[data-desk-widget="app-cal1"]').forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); });
+    try { if (typeof syncDeskLayout === 'function') syncDeskLayout(null, ['app-cal1']); } catch (eCal1) {}
+    try {
+      var _st = window.xyStore && window.xyStore('xy-home-v2');
+      if (_st) { var _h = []; try { _h = JSON.parse(_st.get('hidden-icons') || '[]'); } catch (eH0) { _h = []; }
+        if (Array.isArray(_h) && _h.indexOf('cal1') >= 0) { _st.set('hidden-icons', JSON.stringify(_h.filter(function (x) { return x !== 'cal1'; }))); } }
+    } catch (eCal1H) {}
     var grid = document.querySelector('.app-grid[data-app="main"]');
     if (!grid) return;
     Object.keys(ICONS).forEach(function (k) {
@@ -137450,12 +137462,8 @@ try {
     if (k === 'qd') {
       e.preventDefault(); e.stopPropagation();
       try { window.__qd.open(); } catch (err) { toast('四象限还没加载好，稍后再点'); }
-    } else if (k === 'cal1') {
-      e.preventDefault(); e.stopPropagation();
-      if (typeof window.__calOpen === 'function') { try { window.__calOpen(); } catch (err) {} }
-      else showPageEl(document.getElementById('page-calendar'));
     }
-  /* v93c：心讯整体下架，不再在这里重复处理 xinxun */
+  /* v937：cal1 已彻底下架（点击分支移除）；v93c：心讯整体下架 */
   }, true);
 
   function boot() { try { mount(); } catch (e) {} }
@@ -137749,29 +137757,9 @@ if (window.__mochiLoaded) window.__mochiLoaded.push("v90.js");
 try {
   function st() { try { return window.xyStore('xy-home-v2'); } catch (e) { return null; } }
 
-  /* ---------- 第一页「日历」图标（v81 注入的 cal1）一次性隐藏 ---------- */
-  (function () {
-    var s = st(); if (!s) return;
-    if (s.get('v90-cal1-hidden') === '1') return;
-    s.set('v90-cal1-hidden', '1');
-    var h = [];
-    try { h = JSON.parse(s.get('hidden-icons') || '[]'); } catch (e) { h = []; }
-    if (Array.isArray(h) && h.indexOf('cal1') < 0) { h.push('cal1'); s.set('hidden-icons', JSON.stringify(h)); }
-  })();
-  /* v81 的图标是异步挂载的（1.2s / 3s 各补挂一次），隐藏要在挂载后再补一遍 */
-  (function () {
-    function applyCal1Hide() {
-      try {
-        var s = st(); if (!s) return;
-        var h = []; try { h = JSON.parse(s.get('hidden-icons') || '[]'); } catch (e) { h = []; }
-        if (!Array.isArray(h) || h.indexOf('cal1') < 0) return;
-        document.querySelectorAll('.app[data-app="cal1"]').forEach(function (a) { a.style.display = 'none'; });
-      } catch (e) {}
-    }
-    setTimeout(applyCal1Hide, 400);
-    setTimeout(applyCal1Hide, 1300);
-    setTimeout(applyCal1Hide, 3100);
-  })();
+  /* v937：cal1（世界感知左边那个多余的日历图标）已彻底删除——从源头不再注入，
+     原来的「一次性隐藏」兜底逻辑（写 hidden-icons + 定时 display:none）废弃，
+     不再写入任何 cal1 记录，避免污染隐藏图标列表。 */
 
 
   /* ================= 播放器：封面与歌词定点重合 + 「封面」上传 ================= */
