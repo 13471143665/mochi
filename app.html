@@ -37,10 +37,12 @@
   } catch (e) {}
 })();
 </script>
-<script>/* v93c（用户直派）：音乐悬浮窗只留在「音乐组件所在的桌面页」（默认第二页），
-   翻到第一页/第三页一律隐藏。两个悬浮窗（可拖动播放小框 sm-float、右上角小胶囊
-   desk-mini-player）都是 position:fixed/absolute，不随桌面横向滚动走，
-   以前会一路跟着翻页出现在别的页数；这里给出统一的页码判定，运行时实时算。 */
+<script>/* v93d（用户直派「两个悬浮窗分工」）：
+   ① 右上角小胶囊 desk-mini-player＝不能移动、固定只放在界面2（音乐组件所在桌面页），
+      翻到 1/3 页一律隐藏；它 position:absolute、无拖动逻辑，位置固定。
+   ② 可拖动播放小框 sm-float＝所有功能改回去，恢复「能随意拖动、能随意出现在各种界面」，
+      不再受桌面页码限制（见 renderFloat）。
+   下面这个页码判定只给 ① 用，运行时实时算。 */
 (function () {
   function gapOf(pages) {
     try { return parseFloat(getComputedStyle(pages).columnGap) || 0; } catch (e) { return 0; }
@@ -63,6 +65,8 @@
     if (slide) for (var i = 0; i < slides.length; i++) if (slides[i] === slide) return i;
     return 1; /* 组件被移出桌面时，按用户口中的「第二页」处理 */
   }
+  /* v93d：这个判定现在只给「固定在界面2、不能移动」的小胶囊 desk-mini-player 用；
+     可拖动大面板 sm-float 已恢复自由，不再读它。 */
   window.__mochiMusicFloatAllowed = function () {
     try {
       var ph = document.getElementById('page-phone');
@@ -72,11 +76,10 @@
       return curPage(pages) === musicPage();
     } catch (e) { return true; }
   };
-  /* 翻页落定兜底：两个悬浮窗模块的 scroll 监听负责滑动中实时隐藏，
+  /* 翻页落定兜底：小胶囊的 scroll 监听负责滑动中实时隐藏，
      这里在圆点 active 变化（paint 落定）与低频轮询时再刷一次，
-     避免动画结束那一帧停留在旧判定上 */
+     避免动画结束那一帧停留在旧判定上。v93d：只刷新固定在界面2的小胶囊。 */
   function refreshMusicFloats() {
-    try { window.__mochiRefreshMusicFloat && window.__mochiRefreshMusicFloat(); } catch (e1) {}
     try { window.__mochiRefreshDmp && window.__mochiRefreshDmp(); } catch (e2) {}
   }
   window.__mochiRefreshMusicFloats = refreshMusicFloats;
@@ -43319,18 +43322,16 @@ return h + '</div></div>';
 function timeDividerText(ts) {
 if (!ts) return '';
 const d = new Date(ts);
-const now = new Date();
 const p = (n) => (n < 10 ? '0' + n : '' + n);
-const h12 = d.getHours() % 12 === 0 ? 12 : d.getHours() % 12;
-const hm = (d.getHours() < 12 ? '上午 ' : '下午 ') + h12 + ':' + p(d.getMinutes());
-const dayOf = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-const dayGap = Math.round((dayOf(now) - dayOf(d)) / 86400000);
-const md = (d.getMonth() + 1) + '月' + d.getDate() + '日';
-// v22：分隔条也要带月日（用户要求所有时间都显示几月几日）
-if (dayGap <= 0) return md + ' ' + hm;
-if (dayGap === 1) return '昨天 ' + md + ' ' + hm;
-if (d.getFullYear() === now.getFullYear()) return md + ' ' + hm;
-return d.getFullYear() + '年' + md;
+const H = d.getHours();
+/* v93d（用户直派「时间轴格式改成 年 月 日 凌晨00.00」）：
+   - 完整年月日，任何日期都带年份；不再用「昨天」等相对说法
+   - 中文时段词随时段变化（凌晨/上午/中午/下午/晚上）
+   - 时间 24 小时制、两位数补零，分隔符用点号「.」而不是冒号，例如 凌晨00.00 / 下午15.30 */
+const period = H < 6 ? '凌晨' : H < 12 ? '上午' : H === 12 ? '中午' : H < 18 ? '下午' : '晚上';
+const hm = period + p(H) + '.' + p(d.getMinutes());
+/* 用户字面格式「年 月 日凌晨00.00」：日与时段词、时段词与时间之间都不留空格 */
+return d.getFullYear() + '年' + (d.getMonth() + 1) + '月' + d.getDate() + '日' + hm;
 }
 let chatVoiceAudio = null;
 let chatVoiceBtn = null;
@@ -75965,10 +75966,10 @@ if (!el) return;
 const m = findTrack(currentId);
 /* v64：去掉 floatHideByWidget 自动抑制——小组件触发播放不再让悬浮窗凭空消失；
    只有音乐/播放器页、或玩家主动关闭（floatClosed / floatEn=false）才隐藏。
-   v93c（用户直派）：桌面翻页时悬浮窗只能留在音乐组件所在的那一页（第二页），
-   翻到别的桌面页一律隐藏——以前 position:fixed 不随页面滑动，会一路跟到 1/3 页。 */
-el.hidden = !(settings.floatEn && !floatClosed && currentId && audio && m) || floatOwnSurfaceShown()
-  || !(window.__mochiMusicFloatAllowed ? window.__mochiMusicFloatAllowed() : true);
+   v93d（用户直派「截图2的悬浮窗所有功能改回去」）：这个悬浮窗是「能随意拖动、
+   也能随意出现在各种界面」的那一个，撤销 v93c 误加的桌面页码限制，恢复原状。
+   固定在界面2、不能移动的是右上角小胶囊 desk-mini-player，与本窗无关。 */
+el.hidden = !(settings.floatEn && !floatClosed && currentId && audio && m) || floatOwnSurfaceShown();
 if (!el.hidden) clampFloatPos(); // #994：可见这一次确保位置在当前视口内
 applyFloatMin();
 if (!m) return;
@@ -75994,12 +75995,8 @@ new MutationObserver(function () { renderFloat(); })
 });
 } catch (eMo) {}
 }
-/* v93c：桌面横向翻页时立即重算——悬浮窗只允许留在音乐组件所在页 */
-try {
-window.__mochiRefreshMusicFloat = renderFloat;
-var _dpFloat = document.getElementById('desktop-pages');
-if (_dpFloat) _dpFloat.addEventListener('scroll', function () { try { renderFloat(); } catch (eS) {} }, { passive: true });
-} catch (eDpF) {}
+/* v93d：撤销 v93c 的桌面翻页刷新钩子——本悬浮窗恢复「能随意拖动、能随意出现在
+   各种界面」，显隐只由上面 v64 的 .page MutationObserver 决定，与桌面页码无关。 */
 window.musicFloatGet = function () { return !!settings.floatEn; };
 window.musicFloatSet = function (en) {
 settings.floatEn = !!en;
