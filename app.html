@@ -133818,69 +133818,93 @@ if (window.__mochiLoaded) window.__mochiLoaded.push("mobile-adapt.js");
   function cardOf(kind, x) {
     return (kind === 'sticker' || kind === 'image') ? mediaCard(x) : textCard(x);
   }
-  /* ===== v93e（用户直派「四象限 / 日记本里图片只是『图片』→ 要显示批注的图片和表情包，
-         双击放大、平时缩小」）：图片与表情包、四象限与日记本共用这一套 ===== */
-  /* 把批注/记录里的媒体文本解析成 {src}（内联/外链）或 {id}（媒体池令牌） */
+  /* ===== v93f：修复「连图片的字都不显示了 / 双击看不到过往图片」 =====
+     根因：批注里的图片/表情包多是全局媒体池令牌 @@m:<32hex>，真身存在
+     xy-home-v2:media:<hash>；v93e 却用四象限自己的池 xy-home-v2:qd-img-<id>
+     去取，必然取不到，又把「［图片］」占位文字删掉换成空 <img> ——
+     于是文字和图一起消失，双击放大出来的灯箱也是空白。
+     修法：① 令牌走 window.mochiMediaResolve() 读全局池，真正恢复过往图片；
+     ② 任何拿不到真图的情况都先给一张「［图片］」占位图，绝不留空 img；
+     ③ 单击 / 双击都能放大（真机双击常被浏览器缩放吞掉，单击最可靠）。 */
+  var QD_PH = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="90" viewBox="0 0 120 90">' +
+    '<rect width="120" height="90" rx="8" fill="#f3eee8"/>' +
+    '<rect x="1" y="1" width="118" height="88" rx="7" fill="none" stroke="#d8ccbf" stroke-width="1.5" stroke-dasharray="4 3"/>' +
+    '<text x="60" y="53" font-family="sans-serif" font-size="14" fill="#9a8979" text-anchor="middle">［图片］</text>' +
+    '</svg>');
   function qdParseMedia(t) {
     var txt = String(t || '');
     if (!isMediaCard(txt)) return null;
-    if (txt.indexOf('@@m:') === 0) return { id: txt.slice(4) };
+    if (txt.indexOf('@@m:') === 0) return { tok: txt };
     if (txt.indexOf('|||') >= 0) {
       var ps = txt.split('|||');
       for (var i = 0; i < ps.length; i++) {
         var q = ps[i];
         if (q.indexOf('data:image') === 0 || q.indexOf('http') === 0 || q.indexOf('blob:') === 0) return { src: q };
-        if (q.indexOf('@@m:') === 0) return { id: q.slice(4) };
+        if (q.indexOf('@@m:') === 0) return { tok: q };
       }
       return null;
     }
     return { src: txt };
   }
-  /* imgUse 是异步缓存：详情页是静态 DOM、不会被 scheduleLook 重渲染，
-     所以缩略图必须自己异步回填，否则永远停在「［图片］」占位文字 */
-  function qdSetImg(im, m) {
-    if (!im || !m) return;
-    if (m.src) { im.src = m.src; return; }
-    var id = m.id; if (!id) return;
-    var v = imgUse(id) || '';
-    if (v) { im.src = v; return; }
-    try {
-      dbGet('img:' + id).then(function (d) {
-        if (d && im.parentNode) { IMG[id] = d; im.src = d; }
-      });
-    } catch (e) {}
+  /* 兼容三种来源：全局媒体池令牌 tok / 四象限自己池 id / 直接 src；
+     一律先放占位图，拿到真图才替换，保证页面上永远不会出现空白 <img>。 */
+  function qdFromQdPool(im, id, set) {
+    if (!id) return;
+    try { if (window.idbGet) window.idbGet('xy-home-v2:qd-img-' + id).then(function (v) { if (v) set(v); }).catch(function () {}); } catch (e1) {}
+    try { dbGet('img:' + id).then(function (v) { if (v) set(v); }).catch(function () {}); } catch (e2) {}
+    try { if (window.idbGet && /^[0-9a-f]{32}$/.test(id)) window.idbGet('xy-home-v2:media:' + id).then(function (v) { if (v) set(v); }).catch(function () {}); } catch (e3) {}
   }
-  /* 双击放大：两击间隔 <320ms（移动端双击手势）+ 桌面 dblclick；
-     阻止冒泡，避免误触发所在行的编辑 / 进入详情等单击行为 */
+  function qdSetImg(im, m) {
+    if (!im) return;
+    im.src = QD_PH;                       /* v93f：先占位，杜绝空白 */
+    if (!m) return;
+    var set = function (v) { if (typeof v === 'string' && v && im) im.src = v; };
+    if (m.src) { set(m.src); return; }
+    if (m.tok) {
+      var h = m.tok.slice(4);
+      try {
+        if (window.mochiMediaResolve) {
+          window.mochiMediaResolve(m.tok).then(function (v) {
+            if (v) set(v); else qdFromQdPool(im, h, set);
+          }).catch(function () { qdFromQdPool(im, h, set); });
+          return;
+        }
+      } catch (e) {}
+      qdFromQdPool(im, h, set);
+      return;
+    }
+    if (m.id) {
+      var v0 = imgUse(m.id) || '';
+      if (v0) { set(v0); return; }
+      qdFromQdPool(im, m.id, set);
+    }
+  }
+  /* v93f：单击即可放大（真机双击常被浏览器缩放吞掉，单击最稳），
+     双击手势同样有效；首次点开灯箱后第二次落在灯箱上，不会重复弹。 */
   function qdBindDblZoom(el, list, idx) {
     if (!el) return;
     el.classList.add('qd-zoom');
-    el.title = '双击放大';
-    var last = 0, tmr = 0, lastFire = 0;
+    el.title = '点按 / 双击放大';
+    var firing = false;
     var fire = function (e) {
       if (e) { try { e.stopPropagation(); e.preventDefault(); } catch (x) {} }
-      var nf = Date.now();
-      if (nf - lastFire < 420) return;   /* click 双击与 dblclick 去重 */
-      lastFire = nf; last = 0;
-      try { ensureDom(); openPhoto(list, Math.max(0, idx || 0)); } catch (x) {}
+      if (firing) return;
+      firing = true;
+      try { ensureDom(); } catch (xE) {}
+      try { openPhoto(list, Math.max(0, idx || 0)); } catch (xO) {}
+      setTimeout(function () { firing = false; }, 260);
     };
-    on(el, 'click', function (e) {
-      if (e) { try { e.stopPropagation(); e.preventDefault(); } catch (x) {} }
-      var now = Date.now();
-      if (now - last < 320) { clearTimeout(tmr); fire(e); }
-      else { last = now; tmr = setTimeout(function () { last = 0; }, 340); }
-    });
+    on(el, 'click', fire);
     on(el, 'dblclick', fire);
   }
-  /* 批注内容：文字直接显示，图片 / 表情包显示小图（平时缩小），双击放大 */
+  /* 批注内容：普通文字原样显示（含「【图片】」这类历史占位字）；
+     图片 / 表情包显示缩略小图、可放大；空内容也给「（图片）」占位，绝不空白。 */
   function noteNode(t, cls) {
     var txt = String(t || '');
+    if (!txt) return D.createTextNode('（图片）');
     var m = qdParseMedia(txt);
-    if (!m) {
-      if (!isMediaCard(txt)) return D.createTextNode(txt);
-      var w0 = mk('span', 'qd-note-img' + (cls ? ' ' + cls : ''));
-      w0.textContent = '［图片］'; return w0;   /* 媒体确实丢失时保留占位，不铺一长串令牌 */
-    }
+    if (!m) return D.createTextNode(txt);
     var w = mk('span', 'qd-note-img' + (cls ? ' ' + cls : ''));
     var im = mk('img'); im.alt = '';
     qdSetImg(im, m);
@@ -135033,19 +135057,25 @@ if (window.__mochiLoaded) window.__mochiLoaded.push("mobile-adapt.js");
   }
   function renderPhoto() {
     var p = photoList[photoIdx]; if (!p) return;
-    var im = $('qd-photo-img');
-    /* v93e：批注里的图片/表情包是已解析的 src；记录附图是媒体池 id，异步回填 */
-    if (p.src) { im.src = p.src; }
-    else {
+    var im = $('qd-photo-img'), tm = $('qd-photo-time');
+    im.src = QD_PH;                         /* v93f：先占位，灯箱绝不空白 */
+    if (tm) tm.textContent = p.at ? fmtFull(p.at) : '';
+    var set = function (v) { if (typeof v === 'string' && v && im) im.src = v; };
+    /* v93e：批注里的图片/表情包是已解析 src / 全局池令牌；记录附图是池 id，异步回填 */
+    if (p.src) { set(p.src); }
+    else if (p.tok) {
+      try { if (window.mochiMediaResolve) window.mochiMediaResolve(p.tok).then(set).catch(function () {}); } catch (eT) {}
+      qdFromQdPool(im, String(p.tok).slice(4), set);
+    } else {
       var v = imgUse(p.id) || '';
-      im.src = v;
-      if (!v && p.id) {
-        try { dbGet('img:' + p.id).then(function (d) {
-          if (d && photoList[photoIdx] === p) { IMG[p.id] = d; im.src = d; }
-        }); } catch (e) {}
-      }
+      if (v) set(v); else if (p.id) qdFromQdPool(im, p.id, set);
     }
-    $('qd-photo-time').textContent = p.at ? fmtFull(p.at) : '';
+    /* 真图始终没取到时给可操作的恢复提示，而不是一张空白灯箱 */
+    setTimeout(function () {
+      if (photoList[photoIdx] === p && im.getAttribute('src') === QD_PH && tm) {
+        tm.textContent = '这张图片的数据已丢失 · 可在「设置 → 数据管理 → 重建媒体池（图片自愈）」尝试找回，或从有完整图片的源头设备重新导出「完整备份」再导入';
+      }
+    }, 1000);
     $('qd-photo-l').disabled = photoIdx <= 0;
     $('qd-photo-r').disabled = photoIdx >= photoList.length - 1;
   }
