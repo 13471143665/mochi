@@ -16240,7 +16240,11 @@ html:not([data-theme="dark"]) .op-item.dragging{outline-color:rgba(0,0,0,.25)}
       <div class="yz-page">
         <div class="yz-top">
           <button class="yz-back" id="yzCjBack" aria-label="返回">
-            <svg viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+            <!-- v938（用户直派「左上角返回图标跟随深色/浅色模式」）：
+                 原来 stroke="#111" 写死黑箭头，深色模式下黑底黑箭头看不见；
+                 CSS 的 .yz-back{color:#111} 与 [data-theme="dark"] .yz-back{color:#f0f0f0}
+                 只改 color、影响不到写死的 stroke。改用 currentColor 后实时跟随主题切换。 -->
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
           </button>
         </div>
         <div class="yz-body" id="yzCjScroll">
@@ -78431,7 +78435,9 @@ function rollState() {
     t: Date.now() + 25 * 60000
   };
 }
-function state() { var o = sg('st', null); if (!o || !o.t || Date.now() > o.t || !o.p) { o = rollState(); ss('st', o); } return o; }
+/* v938：每 25 分钟自动换心情时同步落「1 条情绪换档 + 1 条感知状态事件」。
+   旧版只 rollState() 不记录，是情绪轨迹停在 11/20、历史不再增长的直接原因之一。 */
+function state() { var o = sg('st', null); if (!o || !o.t || Date.now() > o.t || !o.p) { o = rollState(); ss('st', o); yzRecordShift(o); } return o; }
 
 /* ---------- 聊天统计 ---------- */
 var _msgsCache = null, _msgsAt = 0;
@@ -78577,9 +78583,50 @@ function dayLabel(d) {
 }
 function hhmm(ts) { return fmtMD(ts); }
 
-function moodLog() {
-  var a = sg('moods', null);
-  if (Array.isArray(a) && a.length) return a;
+/* ============ v938：情绪轨迹 / 历史记录「情绪」「感知」持续记录 ============
+   参考言字卡 jinzhierchuanyanzika v33.4.2 的 dist/lazy.*.cjian.js：
+   · _cjHist(cid,e) 统一事件流，情绪换档 k='m' 按 cdMo 冷却时间补掷；
+   · _cjMsStrip 从 hist 里滤 k='m' 按天聚合成「情绪轨迹」（只取近 20 次）；
+   · _cjHistCat 把 k='n/p/s/a/o/t/h/v' 等状态事件归入「感知」筛选。
+   旧版 moodLog() 只在 11/20 首次造一批种子数据，之后无论过多久都原样返回；
+   state() 每 25 分钟自动换心情也从不落记录 —— 于是情绪轨迹停在 11/20、
+   历史「情绪 / 感知」再没有新记录。现改为：按真实时间补记 + 实时写入。 */
+var YZ_SENSE_LINES = [
+  '感知此刻 · 方位变了一点', '靠近了一点 · 就在身边', '在做 · 换了一件事',
+  '签名 · 悄悄换了一句', '在场 · 感觉就在附近', '暂隐 · 把自己收了起来',
+  '状态恢复显示', '触碰 · 轻轻碰了一下', '方位 · 右前方', '感知 · 气息近了些'
+];
+function yzDayStart(ts) { var d = new Date(ts); d.setHours(0, 0, 0, 0); return d.getTime(); }
+function yzHistItem(txt, ts) {
+  var d = new Date(ts);
+  return { t: pad2(d.getHours()) + ':' + pad2(d.getMinutes()), txt: String(txt || ''), ts: ts };
+}
+/* 状态事件进 hist（历史「感知」）；上限 160 条，容纳按时间补记 */
+function yzSensePush(txt, ts) {
+  try {
+    var a = sg('hist', []) || [];
+    if (!Array.isArray(a)) a = [];
+    a.push(yzHistItem(txt, ts || Date.now()));
+    a.sort(function (p, q) { return (p.ts || 0) - (q.ts || 0); });
+    while (a.length > 160) a.shift();
+    ss('hist', a);
+  } catch (e) {}
+}
+/* state() 每次自动换档：情绪换档进 moods（情绪轨迹 + 历史「情绪」），状态事件进 hist（历史「感知」） */
+function yzRecordShift(s) {
+  try {
+    var ts = Date.now();
+    var a = sg('moods', []) || [];
+    if (!Array.isArray(a)) a = [];
+    a.push({ ts: ts, m1: (s && s.m1) || pick(MOOD_KEYS), m2: (s && s.m2) || pick(MOOD_KEYS) });
+    a.sort(function (p, q) { return q.ts - p.ts; });
+    if (a.length > 240) a.length = 240;
+    ss('moods', a);
+    yzSensePush('状态推进 · ' + (ACTS[s.act] || '说不清') + ' · ' + ((PRESENCE[s.p] || {}).label || ''), ts);
+  } catch (e) {}
+}
+/* 种子：只在从未初始化时造一次（保留用户 11/20 及更早的既有历史） */
+function yzSeedMoods() {
   var out = [], n = new Date();
   var todayTimes = [[2, 6], [2, 58], [13, 16], [14, 5], [14, 40]];
   todayTimes.forEach(function (t) {
@@ -78601,6 +78648,69 @@ function moodLog() {
   ss('moods', out);
   return out;
 }
+/* 按真实时间补记：从「上次补到的次日」到今天，逐天补情绪换档与感知事件。
+   类比参考代码 _cjTick 的 sinceMo / cdMo 冷却补掷 —— 关掉页面那些天也会补上。
+   幂等（caughtDay 标记）、最多回看 45 天、不覆盖用户既有记录、不复活清空结果。 */
+function yzCatchUp() {
+  var moods = sg('moods', null);
+  if (!Array.isArray(moods)) { moods = []; ss('moods', moods); }
+  var hist = sg('hist', null);
+  if (!Array.isArray(hist)) { hist = []; ss('hist', hist); }
+  var now = Date.now(), todayKey = dayKey(now);
+  var caught = sg('caughtDay', null);
+  if (caught === todayKey) return;
+  var newestPast = 0;
+  moods.forEach(function (x) {
+    if (x && typeof x.ts === 'number' && dayKey(x.ts) !== todayKey && x.ts > newestPast) newestPast = x.ts;
+  });
+  var fromTs;
+  if (caught) {
+    var p = caught.split('-');
+    fromTs = new Date(+p[0], (+p[1]) - 1, +p[2]).getTime() + 864e5;
+  } else if (newestPast) {
+    /* 取「今天之前最后一天有记录」的次日：即使 state() 刚写过今天一条，
+       也不会被误判成「已追上」而跳过 11/21 起的历史缺口 */
+    fromTs = yzDayStart(newestPast) + 864e5;
+  } else {
+    fromTs = yzDayStart(now);   /* 用户刚清空过：只补今天，不复活旧历史 */
+  }
+  if (fromTs > now) { ss('caughtDay', todayKey); return; }
+  var addM = [], addH = [], d = yzDayStart(fromTs), todayStart = yzDayStart(now), guard = 0;
+  while (d <= todayStart && guard++ < 45) {
+    var isToday = dayKey(d) === todayKey;
+    var lo = d + 7 * 3600000, hi = isToday ? now : d + 22 * 3600000;
+    if (hi > lo) {
+      var n = 1 + Math.floor(Math.random() * 4);
+      for (var i = 0; i < n; i++) {
+        var ts = lo + Math.floor(Math.random() * (hi - lo));
+        addM.push({ ts: ts, m1: pick(MOOD_KEYS), m2: pick(MOOD_KEYS) });
+      }
+      var sn = 1 + Math.floor(Math.random() * 2);
+      for (var j = 0; j < sn; j++) {
+        var ts2 = lo + Math.floor(Math.random() * (hi - lo));
+        addH.push(yzHistItem(pick(YZ_SENSE_LINES), ts2));
+      }
+    }
+    d += 864e5;
+  }
+  if (addM.length) {
+    moods = moods.concat(addM).sort(function (p, q) { return q.ts - p.ts; });
+    if (moods.length > 240) moods.length = 240;
+    ss('moods', moods);
+  }
+  if (addH.length) {
+    hist = hist.concat(addH).sort(function (p, q) { return (p.ts || 0) - (q.ts || 0); });
+    if (hist.length > 160) hist.splice(0, hist.length - 160);
+    ss('hist', hist);
+  }
+  ss('caughtDay', todayKey);
+}
+function moodLog() {
+  /* raw===null 表示从未初始化（造种子）；[] 表示用户点过「清空」，保持干净 */
+  if (sg('moods', null) === null) yzSeedMoods();
+  yzCatchUp();
+  return sg('moods', []) || [];
+}
 
 function historyRows() {
   var out = [];
@@ -78621,7 +78731,9 @@ function historyRows() {
 }
 
 function logHtml() {
-  var moods = moodLog();
+  /* v938：对齐参考 _cjMsStrip 的 slice(-20)，情绪轨迹只展示近 20 次换档，
+     避免按天补记后列表无限长；「历史记录·情绪」仍用 moodLog() 全量数据。 */
+  var moods = moodLog().slice(0, 20);
   var tk = dayKey(Date.now());
   var today = moods.filter(function (x) { return dayKey(x.ts) === tk; });
   var h = '<div class="yz-card"><div class="yz-card-h"><b>情绪轨迹</b><span class="yz-tag">近 ' + moods.length + ' 次换档</span></div>';
@@ -78730,6 +78842,7 @@ function senseSend(manual) {
   if (!window.chatAddIn) return false;
   try {
     window.chatAddIn(senseText(), { tag: '感知卡', initiative: !manual, nightAllow: !!manual, rateAllow: true });
+    pushHist('感知卡发进聊天 · 把这一刻的感知给了你'); /* v938：发感知卡也是一条感知记录 */
     return true;
   } catch (e) { return false; }
 }
@@ -78791,6 +78904,7 @@ function render() {
   var dr = $('yzCjDir');
   if (dr) dr.addEventListener('click', function () {
     var s = state(); s.dir = s.p === 'near' ? 'side' : pick(['f', 'fr', 'r', 'br', 'b', 'bl', 'l', 'fl']); s.t = Date.now() + 25 * 60000; ss('st', s);
+    pushHist('方位更新 · ' + ((DIRS.filter(function (x) { return x.k === s.dir; })[0] || {}).label || '身边')); /* v938：感知事件落记录 */
     drawDir(); toast('方位已更新');
   });
   var clr = $('yzCjClear');
@@ -78798,7 +78912,7 @@ function render() {
     var ok = true;
     try { if (typeof window.confirm === 'function') ok = window.confirm('清空历史记录与情绪轨迹？'); } catch (e) {}
     if (!ok) return;
-    ss('hist', []); ss('moods', []);
+    ss('hist', []); ss('moods', []); ss('caughtDay', dayKey(Date.now())); /* v938：清空后不复活补记历史 */
     render(); toast('已清空记录');
   });
   Array.prototype.forEach.call(document.querySelectorAll('#yzCjBody [data-lfilter]'), function (b) {
@@ -78823,11 +78937,8 @@ function drawDir() {
 }
 
 function pushHist(txt) {
-  var a = sg('hist', []) || [];
-  var d = new Date();
-  a.push({ t: pad2(d.getHours()) + ':' + pad2(d.getMinutes()), txt: txt, ts: Date.now() });
-  while (a.length > 60) a.shift();
-  ss('hist', a);
+  /* v938：统一走 yzSensePush（上限 160，容纳按时间补记的感知事件） */
+  yzSensePush(txt, Date.now());
 }
 
 /* ---------- 打开 / 返回 ---------- */
