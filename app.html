@@ -37,6 +37,62 @@
   } catch (e) {}
 })();
 </script>
+<script>/* v93c（用户直派）：音乐悬浮窗只留在「音乐组件所在的桌面页」（默认第二页），
+   翻到第一页/第三页一律隐藏。两个悬浮窗（可拖动播放小框 sm-float、右上角小胶囊
+   desk-mini-player）都是 position:fixed/absolute，不随桌面横向滚动走，
+   以前会一路跟着翻页出现在别的页数；这里给出统一的页码判定，运行时实时算。 */
+(function () {
+  function gapOf(pages) {
+    try { return parseFloat(getComputedStyle(pages).columnGap) || 0; } catch (e) { return 0; }
+  }
+  function curPage(pages) {
+    /* deskIdx() 由翻页 sync()/paint() 落定更新，是权威当前页；
+       滑动中它也随 scrollLeft 每帧刷新，比这里另算更准 */
+    try { if (typeof window.deskIdx === 'function') { var d = window.deskIdx(); if (typeof d === 'number' && isFinite(d)) return d; } } catch (e) {}
+    var step = pages.clientWidth + gapOf(pages);
+    if (step <= 0) return 0;
+    var i = Math.round(pages.scrollLeft / step);
+    return i < 0 ? 0 : i;
+  }
+  function musicPage() {
+    var pages = document.getElementById('desktop-pages');
+    if (!pages) return 1;
+    var mw = document.getElementById('music-widget') || pages.querySelector('[data-desk-widget="music"]');
+    var slide = mw && mw.closest ? mw.closest('.page-slide') : null;
+    var slides = pages.querySelectorAll('.page-slide');
+    if (slide) for (var i = 0; i < slides.length; i++) if (slides[i] === slide) return i;
+    return 1; /* 组件被移出桌面时，按用户口中的「第二页」处理 */
+  }
+  window.__mochiMusicFloatAllowed = function () {
+    try {
+      var ph = document.getElementById('page-phone');
+      if (ph && ph.hidden) return true;   /* 不在桌面（聊天/音乐等页面）→ 沿用原有逻辑 */
+      var pages = document.getElementById('desktop-pages');
+      if (!pages) return true;
+      return curPage(pages) === musicPage();
+    } catch (e) { return true; }
+  };
+  /* 翻页落定兜底：两个悬浮窗模块的 scroll 监听负责滑动中实时隐藏，
+     这里在圆点 active 变化（paint 落定）与低频轮询时再刷一次，
+     避免动画结束那一帧停留在旧判定上 */
+  function refreshMusicFloats() {
+    try { window.__mochiRefreshMusicFloat && window.__mochiRefreshMusicFloat(); } catch (e1) {}
+    try { window.__mochiRefreshDmp && window.__mochiRefreshDmp(); } catch (e2) {}
+  }
+  window.__mochiRefreshMusicFloats = refreshMusicFloats;
+  function watchDots() {
+    var dots = document.getElementById('desktop-dots');
+    if (!dots || !window.MutationObserver) return false;
+    new MutationObserver(function () { refreshMusicFloats(); })
+      .observe(dots, { attributes: true, subtree: true, attributeFilter: ['class'] });
+    return true;
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { watchDots(); refreshMusicFloats(); });
+  else { watchDots(); }
+  setTimeout(watchDots, 1200);
+  setInterval(refreshMusicFloats, 600);
+})();
+</script>
 <link rel="icon" type="image/png" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <meta name="theme-color" content="#1c1a17">
@@ -12259,11 +12315,8 @@ html:not([data-theme="dark"]) .op-item.dragging{outline-color:rgba(0,0,0,.25)}
 <div class="mc-top">日历</div>
 <div class="mc-b" id="mini-cal-text">—</div>
 </div>
-<!-- v53（用户直派「心情日记换成阅读室」）：原「心情日记」卡改为阅读室入口，显示在读的书与进度 -->
-<div class="mini-card glass home-xinxun-card" data-card-bg="xinxun" id="home-xinxun-card" title="点击进入心讯">
-<div class="mc-top">心讯</div>
-<div class="mc-b" id="xinxun-card-text">还没有新心讯</div>
-</div>
+<!-- v93c（用户直派「心讯功能跟图标全部删掉」）：心讯卡随整套心讯功能下架，
+     本行只留日历卡（.mini-card flex:1 自动铺满整行），不再留任何心讯入口 -->
 </div>
 
 <!-- v21（用户直派「截图2的已摸鱼删掉」「距离周末还剩也删掉」）：
@@ -75911,8 +75964,11 @@ const el = document.getElementById('sm-float');
 if (!el) return;
 const m = findTrack(currentId);
 /* v64：去掉 floatHideByWidget 自动抑制——小组件触发播放不再让悬浮窗凭空消失；
-   只有音乐/播放器页、或玩家主动关闭（floatClosed / floatEn=false）才隐藏。 */
-el.hidden = !(settings.floatEn && !floatClosed && currentId && audio && m) || floatOwnSurfaceShown();
+   只有音乐/播放器页、或玩家主动关闭（floatClosed / floatEn=false）才隐藏。
+   v93c（用户直派）：桌面翻页时悬浮窗只能留在音乐组件所在的那一页（第二页），
+   翻到别的桌面页一律隐藏——以前 position:fixed 不随页面滑动，会一路跟到 1/3 页。 */
+el.hidden = !(settings.floatEn && !floatClosed && currentId && audio && m) || floatOwnSurfaceShown()
+  || !(window.__mochiMusicFloatAllowed ? window.__mochiMusicFloatAllowed() : true);
 if (!el.hidden) clampFloatPos(); // #994：可见这一次确保位置在当前视口内
 applyFloatMin();
 if (!m) return;
@@ -75938,6 +75994,12 @@ new MutationObserver(function () { renderFloat(); })
 });
 } catch (eMo) {}
 }
+/* v93c：桌面横向翻页时立即重算——悬浮窗只允许留在音乐组件所在页 */
+try {
+window.__mochiRefreshMusicFloat = renderFloat;
+var _dpFloat = document.getElementById('desktop-pages');
+if (_dpFloat) _dpFloat.addEventListener('scroll', function () { try { renderFloat(); } catch (eS) {} }, { passive: true });
+} catch (eDpF) {}
 window.musicFloatGet = function () { return !!settings.floatEn; };
 window.musicFloatSet = function (en) {
 settings.floatEn = !!en;
@@ -79064,6 +79126,11 @@ function xnOpen() {
   xnPaint();
 }
 function xnBuildPage() {
+  /* v93c（用户直派「心讯功能跟图标全部删掉」）：心讯整套功能下架——
+     不再构建 page-xinxun。桌面卡片/图标/点击入口已同步移除；
+     xnOpen() 内 `if (!pg) return` 天然兜住，任何残留调用都不会再打开心讯。
+     底层数据（字卡、聊天记录、星级）保持不动，其它功能不受影响。 */
+  return;
   if ($('page-xinxun')) return;
   var host = (document.getElementById('page-cjian') || document.getElementById('page-phone'));
   host = host && host.parentNode;
@@ -79717,19 +79784,7 @@ function boot() {
   mountDrawBtn();
   mountMicBtn();
 }
-/* 桌面「心讯」图标 */
-document.addEventListener('click', function (e) {
-  var a = e.target.closest && e.target.closest('.app[data-app]');
-  if (!a) return;
-  if (a.getAttribute('data-app') !== 'xinxun') return;
-  /* v82（用户直派「整理模式中心讯点击直接进界面」）：装修/整理模式交给图标设置 */
-  var _phD = document.getElementById('page-phone');
-  if (_phD && _phD.classList.contains('decor-on')) return;
-  var _gD = a.closest('.app-grid');
-  if (_gD && _gD.classList.contains('editing')) return;
-  e.preventDefault(); e.stopPropagation();
-  try { window.__xnOpen(); } catch (err) {}
-}, true);
+/* v93c：心讯图标点击监听已随功能下架移除 */
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
 else boot();
@@ -135518,14 +135573,7 @@ if (window.__mochiLoaded) window.__mochiLoaded.push("mobile-adapt.js");
       qdc.__qd = 1;
       on(qdc, 'click', function (e) { touchStop(e); openQuadPage(); });
     }
-    var xn = $('home-xinxun-card');
-    if (xn && !xn.__xn) {
-      xn.__xn = 1;
-      on(xn, 'click', function (e) {
-        touchStop(e);
-        try { if (window.__xnOpen) window.__xnOpen(); else toast('心讯还没准备好'); } catch (x) {}
-      });
-    }
+    /* v93c：心讯卡片已随功能下架，不再绑定点击 */
     syncQdCard();
   }
 
@@ -137247,25 +137295,26 @@ if (window.__mochiLoaded) window.__mochiLoaded.push("mobile-adapt.js");
 })();
 </script>
 <script>/* inline: desk-icons-v81.js */
-/* v81（用户直派）：桌面第一页新增图标——
-   ① 四象限 ② 日历 ③ 心讯
-   （v92r：原第一页阅读室图标 read2 已按用户要求下架并清理）
-   key 说明：qd / xinxun 复用各自模块既有的点击监听；cal1 是本模块
-   新加的入口键（避免与第三页日历的 data-app 重复，防止
-   「图标顺序恢复」按 key 认领时把别的页图标搬走）。 */
+/* v81：桌面第一页图标——① 四象限 ② 日历
+   （v92r：阅读室图标 read2 已下架；v93c：心讯功能与图标整体下架）
+   key 说明：qd 复用既有点击监听；cal1 是本模块新加入口键（避免与第三页日历
+   的 data-app 重复，防止「图标顺序恢复」按 key 认领时把别的页图标搬走）。 */
 (function () {
 try {
   if (window.__mochiLoaded) window.__mochiLoaded.push("desk-icons-v81.js");
   var ICONS = {
     qd: '<svg viewBox="0 0 24 24" fill="none" stroke="#111111" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7.2" height="7.2" rx="1.6"/><rect x="13.3" y="3.5" width="7.2" height="7.2" rx="1.6"/><rect x="3.5" y="13.3" width="7.2" height="7.2" rx="1.6"/><rect x="13.3" y="13.3" width="7.2" height="7.2" rx="1.6"/></svg>',
-    cal1: '<svg viewBox="0 0 24 24" fill="none" stroke="#111111" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2.2"/><path d="M3.5 9.6h17M8.2 2.8v4.2M15.8 2.8v4.2"/></svg>',
-    xinxun: '<svg viewBox="0 0 24 24" fill="none" stroke="#111111" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.8A2.3 2.3 0 016.8 4.5h10.4a2.3 2.3 0 012.3 2.3v7a2.3 2.3 0 01-2.3 2.3h-7.1l-3.6 3.2c-.6.5-1.5.1-1.5-.7v-2.5a2.3 2.3 0 01-.5-1.3z"/><path fill="#111111" stroke="none" d="M12 12.6s-2.8-1.7-2.8-3.5c0-1.1.9-1.9 1.9-1.9.7 0 1.1.3 1.4.9.3-.6.7-.9 1.4-.9 1 0 1.9.8 1.9 1.9 0 1.8-2.8 3.5-2.8 3.5z"/></svg>'
+    cal1: '<svg viewBox="0 0 24 24" fill="none" stroke="#111111" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2.2"/><path d="M3.5 9.6h17M8.2 2.8v4.2M15.8 2.8v4.2"/></svg>'
   };
-  var NAMES = { qd: '四象限', cal1: '日历', xinxun: '心讯' };
+  var NAMES = { qd: '四象限', cal1: '日历' };
 
   function toast(m) { try { if (window.toast) window.toast(m); } catch (e) {} }
 
   function mount() {
+    /* v93c：心讯功能整体下架——清掉残留的心讯图标节点，并把 'app-xinxun' 从
+       已保存的桌面布局记忆里剔除（否则装修模式/顺序恢复会把它重新摆回来） */
+    document.querySelectorAll('.app[data-app="xinxun"], .app[data-desk-widget="app-xinxun"]').forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); });
+    try { if (typeof syncDeskLayout === 'function') syncDeskLayout(null, ['app-xinxun']); } catch (eXx) {}
     /* v92r（用户直派）：第一页阅读室图标（read2）已下架——
        清掉可能残留的旧节点，并把 'app-read2' 从已保存的桌面布局记忆里剔除 */
     document.querySelectorAll('.app[data-app="read2"]').forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); });
@@ -137306,7 +137355,7 @@ try {
       if (typeof window.__calOpen === 'function') { try { window.__calOpen(); } catch (err) {} }
       else showPageEl(document.getElementById('page-calendar'));
     }
-    /* xinxun 走 extras-yz.js 既有监听（window.__xnOpen），这里不重复处理 */
+  /* v93c：心讯整体下架，不再在这里重复处理 xinxun */
   }, true);
 
   function boot() { try { mount(); } catch (e) {} }
@@ -137535,10 +137584,14 @@ try {
         var m = yz();
         var playing = !!(m && m.playing());
         var vis = ph && !ph.hidden;
-        /* v91：悬浮播放小框受「播放器组件右上角悬浮开关」控制（dmp-on，默认开） */
+        /* v91：悬浮播放小框受「播放器组件右上角悬浮开关」控制（dmp-on，默认开）
+           v93c（用户直派）：桌面翻页时只能留在音乐组件所在页（第二页），
+           别的桌面页一律隐藏——它 position:absolute 挂在 page-phone 上，
+           不随横向翻页走，以前翻到 1/3 页还会浮在那里 */
         var dmpOn = true;
         try { var _s91 = window.xyStore && window.xyStore('xy-home-v2'); if (_s91 && String(_s91.get('dmp-on') || '1') === '0') dmpOn = false; } catch (_e91) {}
-        var show = vis && !editOn() && dmpOn;
+        var deskOk = window.__mochiMusicFloatAllowed ? window.__mochiMusicFloatAllowed() : true;
+        var show = vis && !editOn() && dmpOn && deskOk;
         box.hidden = !show;
         if (!show) return;
         var cur = m ? m.current() : null;
@@ -137576,6 +137629,12 @@ try {
     });
     setInterval(tick, 700);
     tick();
+    /* v93c：桌面翻页即时重算悬浮小框显隐 */
+    try {
+      window.__mochiRefreshDmp = tick;
+      var _dpDmp = document.getElementById('desktop-pages');
+      if (_dpDmp) _dpDmp.addEventListener('scroll', function () { try { tick(); } catch (eDs) {} }, { passive: true });
+    } catch (eDpD) {}
     try { document.querySelectorAll('.page').forEach(function (p) { new MutationObserver(tick).observe(p, { attributes: true, attributeFilter: ['hidden'] }); }); } catch (e3) {}
     try { ph.addEventListener('classchange', tick); } catch (e4) {}
     setInterval(function () { if (!ph.hidden && editOn() !== box.__lastEdit) { box.__lastEdit = editOn(); tick(); } }, 500);
