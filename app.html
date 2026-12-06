@@ -132993,6 +132993,10 @@ if (window.__mochiLoaded) window.__mochiLoaded.push("mobile-adapt.js");
 /* 批注里的图片 / 表情包 */
 .qd-note-img{display:inline-block;vertical-align:middle}
 .qd-note-img img{max-width:96px;max-height:72px;border-radius:6px;display:block}
+/* v93e（用户直派）：四象限 / 日记本里图片、表情包平时缩小显示，双击放大；两者通用 */
+.qd-zoom{cursor:zoom-in;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.qd-vrow .vimg img,.qd-dayrow .im img,.qd-cell-imgs .qd-cell-img,.qd-dc-th img{cursor:zoom-in}
+.qd-dc-sticky .qd-note-img img{max-width:40px;max-height:40px;border-radius:4px}
 
 /* 单格只读查看 */
 .qd-view.readonly .qd-view-sub{color:rgba(140,110,120,.9)}
@@ -133814,23 +133818,73 @@ if (window.__mochiLoaded) window.__mochiLoaded.push("mobile-adapt.js");
   function cardOf(kind, x) {
     return (kind === 'sticker' || kind === 'image') ? mediaCard(x) : textCard(x);
   }
-  /* 批注内容：文字直接显示，图片 / 表情包显示小图 */
+  /* ===== v93e（用户直派「四象限 / 日记本里图片只是『图片』→ 要显示批注的图片和表情包，
+         双击放大、平时缩小」）：图片与表情包、四象限与日记本共用这一套 ===== */
+  /* 把批注/记录里的媒体文本解析成 {src}（内联/外链）或 {id}（媒体池令牌） */
+  function qdParseMedia(t) {
+    var txt = String(t || '');
+    if (!isMediaCard(txt)) return null;
+    if (txt.indexOf('@@m:') === 0) return { id: txt.slice(4) };
+    if (txt.indexOf('|||') >= 0) {
+      var ps = txt.split('|||');
+      for (var i = 0; i < ps.length; i++) {
+        var q = ps[i];
+        if (q.indexOf('data:image') === 0 || q.indexOf('http') === 0 || q.indexOf('blob:') === 0) return { src: q };
+        if (q.indexOf('@@m:') === 0) return { id: q.slice(4) };
+      }
+      return null;
+    }
+    return { src: txt };
+  }
+  /* imgUse 是异步缓存：详情页是静态 DOM、不会被 scheduleLook 重渲染，
+     所以缩略图必须自己异步回填，否则永远停在「［图片］」占位文字 */
+  function qdSetImg(im, m) {
+    if (!im || !m) return;
+    if (m.src) { im.src = m.src; return; }
+    var id = m.id; if (!id) return;
+    var v = imgUse(id) || '';
+    if (v) { im.src = v; return; }
+    try {
+      dbGet('img:' + id).then(function (d) {
+        if (d && im.parentNode) { IMG[id] = d; im.src = d; }
+      });
+    } catch (e) {}
+  }
+  /* 双击放大：两击间隔 <320ms（移动端双击手势）+ 桌面 dblclick；
+     阻止冒泡，避免误触发所在行的编辑 / 进入详情等单击行为 */
+  function qdBindDblZoom(el, list, idx) {
+    if (!el) return;
+    el.classList.add('qd-zoom');
+    el.title = '双击放大';
+    var last = 0, tmr = 0, lastFire = 0;
+    var fire = function (e) {
+      if (e) { try { e.stopPropagation(); e.preventDefault(); } catch (x) {} }
+      var nf = Date.now();
+      if (nf - lastFire < 420) return;   /* click 双击与 dblclick 去重 */
+      lastFire = nf; last = 0;
+      try { ensureDom(); openPhoto(list, Math.max(0, idx || 0)); } catch (x) {}
+    };
+    on(el, 'click', function (e) {
+      if (e) { try { e.stopPropagation(); e.preventDefault(); } catch (x) {} }
+      var now = Date.now();
+      if (now - last < 320) { clearTimeout(tmr); fire(e); }
+      else { last = now; tmr = setTimeout(function () { last = 0; }, 340); }
+    });
+    on(el, 'dblclick', fire);
+  }
+  /* 批注内容：文字直接显示，图片 / 表情包显示小图（平时缩小），双击放大 */
   function noteNode(t, cls) {
     var txt = String(t || '');
-    if (!isMediaCard(txt)) return D.createTextNode(txt);
-    var src = '';
-    if (txt.indexOf('@@m:') === 0) src = imgUse(txt.slice(4));
-    else if (txt.indexOf('|||') >= 0) {
-      var parts = txt.split('|||');
-      for (var i = 0; i < parts.length; i++) {
-        var p = parts[i];
-        if (p.indexOf('data:image') === 0 || p.indexOf('http') === 0) { src = p; break; }
-        if (p.indexOf('@@m:') === 0) { src = src || imgUse(p.slice(4)); }
-      }
-    } else src = txt;
+    var m = qdParseMedia(txt);
+    if (!m) {
+      if (!isMediaCard(txt)) return D.createTextNode(txt);
+      var w0 = mk('span', 'qd-note-img' + (cls ? ' ' + cls : ''));
+      w0.textContent = '［图片］'; return w0;   /* 媒体确实丢失时保留占位，不铺一长串令牌 */
+    }
     var w = mk('span', 'qd-note-img' + (cls ? ' ' + cls : ''));
-    if (!src) { w.textContent = '［图片］'; return w; }
-    var im = mk('img'); im.alt = ''; im.src = src;
+    var im = mk('img'); im.alt = '';
+    qdSetImg(im, m);
+    qdBindDblZoom(im, [m], 0);
     w.appendChild(im);
     return w;
   }
@@ -134346,8 +134400,8 @@ if (window.__mochiLoaded) window.__mochiLoaded.push("mobile-adapt.js");
       var strip = mk('div', 'qd-cell-imgs');
       pics.slice(0, 16).forEach(function (p, pi) {
         var im = mk('img', 'qd-cell-img'); im.alt = '';
-        im.src = imgUse(p.id) || 'data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=';
-        on(im, 'click', function (e) { touchStop(e); openPhoto(pics, pi); });
+        qdSetImg(im, { id: p.id });
+        qdBindDblZoom(im, pics, pi);
         strip.appendChild(im);
       });
       if (pics.length > 16) strip.appendChild(mk('span', 'qd-img-more', '+' + (pics.length - 16)));
@@ -134529,11 +134583,14 @@ if (window.__mochiLoaded) window.__mochiLoaded.push("mobile-adapt.js");
           var row = mk('div', 'qd-dayrow');
           row.appendChild(mk('div', 't', hm(r.at)));
           var x = mk('div', 'x');
-          x.appendChild(D.createTextNode(r.t || '（图片）'));
+          x.appendChild(noteNode(r.t || '（图片）'));
           if (r.imgs && r.imgs.length) {
             var im = mk('div', 'im');
-            r.imgs.forEach(function (id) {
-              var i2 = mk('img'); i2.src = imgUse(id) || 'data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=';
+            var lst = r.imgs.map(function (q) { return { id: q, at: r.at }; });
+            r.imgs.forEach(function (id, ii) {
+              var i2 = mk('img');
+              qdSetImg(i2, { id: id });
+              qdBindDblZoom(i2, lst, ii);
               im.appendChild(i2);
             });
             x.appendChild(im);
@@ -134752,8 +134809,11 @@ if (window.__mochiLoaded) window.__mochiLoaded.push("mobile-adapt.js");
           rs.forEach(function (r) { (r.imgs || []).forEach(function (id) { imgs.push(id); }); });
           if (imgs.length) {
             var th = mk('div', 'qd-dc-th');
-            imgs.slice(0, 3).forEach(function (id) {
-              var im = mk('img'); im.src = imgUse(id) || ''; im.alt = '';
+            var lst = imgs.map(function (q) { return { id: q }; });
+            imgs.slice(0, 3).forEach(function (id, ii) {
+              var im = mk('img'); im.alt = '';
+              qdSetImg(im, { id: id });
+              qdBindDblZoom(im, lst, ii);
               th.appendChild(im);
             });
             if (imgs.length > 3) th.appendChild(mk('span', 'qd-dc-more', '+' + (imgs.length - 3)));
@@ -134765,7 +134825,7 @@ if (window.__mochiLoaded) window.__mochiLoaded.push("mobile-adapt.js");
           var ds = mk('div', 'qd-dc-sticky');
           ds.style.setProperty('--rot', (rs.length ? 2.2 : -2.2) + 'deg');
           ds.appendChild(mk('small', '', 'TA'));
-          ds.appendChild(mk('span', '', dns[0].t));
+          ds.appendChild(noteNode(dns[0].t));
           if (dns.length > 1) ds.appendChild(mk('i', '', '+' + (dns.length - 1)));
           c.appendChild(ds);
         }
@@ -134846,8 +134906,9 @@ if (window.__mochiLoaded) window.__mochiLoaded.push("mobile-adapt.js");
           var ib = mk('div', 'vimg');
           var lst = r.imgs.map(function (x) { return { id: x, at: r.at }; });
           r.imgs.forEach(function (id, ii) {
-            var im = mk('img'); im.src = imgUse(id) || ''; im.alt = '';
-            on(im, 'click', function (e) { touchStop(e); openPhoto(lst, ii); });
+            var im = mk('img'); im.alt = '';
+            qdSetImg(im, { id: id });
+            qdBindDblZoom(im, lst, ii);
             ib.appendChild(im);
           });
           row.appendChild(ib);
@@ -134893,8 +134954,9 @@ if (window.__mochiLoaded) window.__mochiLoaded.push("mobile-adapt.js");
         var ib = mk('div', 'vimg');
         var lst = r.imgs.map(function (x) { return { id: x, at: r.at }; });
         r.imgs.forEach(function (id, ii) {
-          var im = mk('img'); im.src = imgUse(id) || ''; im.alt = '';
-          on(im, 'click', function (e) { touchStop(e); openPhoto(lst, ii); });
+          var im = mk('img'); im.alt = '';
+          qdSetImg(im, { id: id });
+          qdBindDblZoom(im, lst, ii);
           ib.appendChild(im);
         });
         row.appendChild(ib);
@@ -134935,13 +134997,14 @@ if (window.__mochiLoaded) window.__mochiLoaded.push("mobile-adapt.js");
       rs.forEach(function (r) {
         var row = mk('div', 'qd-vrow');
         row.appendChild(mk('small', '', fmtFull(r.at)));
-        row.appendChild(D.createTextNode(r.t || '（图片）'));
+        row.appendChild(noteNode(r.t || '（图片）'));
         if (r.imgs && r.imgs.length) {
           var ib = mk('div', 'vimg');
-          r.imgs.forEach(function (id) {
-            var im = mk('img'); im.src = imgUse(id) || '';
-            im.alt = '';
-            on(im, 'click', function () { openPhoto([{ id: id, at: r.at, d: r.d, z: r.z }], 0); });
+          var lst = r.imgs.map(function (q) { return { id: q, at: r.at }; });
+          r.imgs.forEach(function (id, ii) {
+            var im = mk('img'); im.alt = '';
+            qdSetImg(im, { id: id });
+            qdBindDblZoom(im, lst, ii);
             ib.appendChild(im);
           });
           row.appendChild(ib);
@@ -134952,7 +135015,7 @@ if (window.__mochiLoaded) window.__mochiLoaded.push("mobile-adapt.js");
         var row = mk('div', 'qd-vrow');
         row.style.color = '#8a5f72';
         row.appendChild(mk('small', '', 'TA 的批注 · ' + fmtFull(n.revealAt)));
-        row.appendChild(D.createTextNode(n.t));
+        row.appendChild(noteNode(n.t));
         sec.appendChild(row);
       });
       card.appendChild(sec);
@@ -134971,8 +135034,18 @@ if (window.__mochiLoaded) window.__mochiLoaded.push("mobile-adapt.js");
   function renderPhoto() {
     var p = photoList[photoIdx]; if (!p) return;
     var im = $('qd-photo-img');
-    im.src = imgUse(p.id) || '';
-    $('qd-photo-time').textContent = fmtFull(p.at);
+    /* v93e：批注里的图片/表情包是已解析的 src；记录附图是媒体池 id，异步回填 */
+    if (p.src) { im.src = p.src; }
+    else {
+      var v = imgUse(p.id) || '';
+      im.src = v;
+      if (!v && p.id) {
+        try { dbGet('img:' + p.id).then(function (d) {
+          if (d && photoList[photoIdx] === p) { IMG[p.id] = d; im.src = d; }
+        }); } catch (e) {}
+      }
+    }
+    $('qd-photo-time').textContent = p.at ? fmtFull(p.at) : '';
     $('qd-photo-l').disabled = photoIdx <= 0;
     $('qd-photo-r').disabled = photoIdx >= photoList.length - 1;
   }
