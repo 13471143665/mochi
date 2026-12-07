@@ -2953,6 +2953,16 @@ color:inherit; opacity:.8; word-break:break-word; white-space:pre-wrap;
 display:inline-block; vertical-align:top; max-width:100%;
 max-height:2.8em; overflow:hidden;
 }
+/* v940：歌词摘句引用是「原文 +（可选）译文 + 落款」多行结构。上面的 2.8em 裁切
+   在长原文折成两行时，会把译文整行切掉（短句只占一行时译文还能露出来）。
+   这类引用改为逐行输出、不设高度上限；落款保留在 DOM 中但不显示，维持原有视觉。 */
+.msg-quote.lyric { display:block; }
+.msg-quote.lyric .msg-lyric-line {
+display:block; color:inherit; opacity:.8;
+word-break:break-word; white-space:pre-wrap; max-width:100%;
+}
+.msg-quote.lyric .msg-lyric-tr { opacity:.7; }
+.msg-quote.lyric .msg-lyric-tail { display:none; }
 .msg-moods {
 display:flex; flex-wrap:wrap; align-items:center;
 gap:4px 10px; margin-top:5px; padding-top:5px;
@@ -42301,6 +42311,28 @@ else { _tt.push(escTxtBr(_p)); }
 }
 return _tt.join('');
 };
+/* v940：歌词摘句引用「原文 +（可选）译文 + 落款」结构化渲染。
+   旧版走 .msg-quote-text（max-height:2.8em），长原文折行后译文被整行裁掉。
+   这里逐行输出、不设高度上限；落款保留在 DOM 里但由 CSS 隐藏，维持原有视觉。
+   render 由各聊天模块传入（负责转义 + 名字适配 + 内嵌令牌转图）。 */
+window.mochiLyricQuoteHtml = function (raw, render) {
+try {
+var s = String(raw == null ? '' : raw);
+if (s.indexOf('\n——《') < 0) return '';
+var seg = s.split('\n');
+var tail = seg.pop();
+if (tail.indexOf('——《') !== 0) return '';
+var tr = seg.length >= 2 ? seg.pop() : '';
+var orig = seg.join('\n');
+if (!orig.trim()) return '';
+var H = (typeof render === 'function') ? render : function (x) { return escTxtBr(x); };
+return '<div class="msg-quote lyric">' +
+'<span class="msg-lyric-line msg-lyric-orig">' + H(orig) + '</span>' +
+(tr.trim() ? '<span class="msg-lyric-line msg-lyric-tr">' + H(tr) + '</span>' : '') +
+'<span class="msg-lyric-line msg-lyric-tail">' + H(tail) + '</span>' +
+'</div>';
+} catch (e) { return ''; }
+};
 function askCardReplyClean(s) {
 let t = String(s == null ? '' : s);
 if (!t) return t;
@@ -43450,10 +43482,14 @@ return t;
 function quoteHtml(q, side) {
 const __fitQ = (side !== 'out') && !!window.taFit;
 const FQ = (s) => (__fitQ ? window.taFit(s) : s);
+const __H = (s) => (window.mochiInlineTextHtml ? window.mochiInlineTextHtml(FQ(s)) : escTxtBr(FQ(s)));
+/* v940：歌词摘句引用走逐行渲染，长原文也不再裁掉译文 */
+const __lyricQ = (s) => (window.mochiLyricQuoteHtml ? window.mochiLyricQuoteHtml(s, __H) : '');
 if (q && typeof q === 'object') {
 const isQM = (s) => typeof s === 'string' && (s.indexOf('data:') === 0 || (window.mochiMediaIsToken && window.mochiMediaIsToken(s)));
 const imgs = (q.imgs || []).filter(isQM).slice(0, 3);
 const t = quoteTextSafe(q.t);
+if (!imgs.length) { const _lq = __lyricQ(t); if (_lq) return _lq; } // v940 歌词摘句
 const tHtml = (t && t.indexOf('data:') !== 0 && !(imgs.length && QUOTE_PLACEHOLDER.test(t))) ? (window.mochiInlineTextHtml ? window.mochiInlineTextHtml(FQ(t)) : escTxtBr(FQ(t))) : ''; // FIX 2026-09-13 #394 引用块内嵌令牌转图
 let inner = '';
 if (imgs.length) inner += '<span class="msg-quote-imgs">' + imgs.map(s => '<img class="msg-quote-img" src="' + attrEsc(s) + '" alt="图片" loading="lazy" decoding="async">').join('') + '</span>';
@@ -43464,6 +43500,7 @@ if (typeof q === 'string' && (q.indexOf('data:') === 0 || (window.mochiMediaIsTo
 return '<div class="msg-quote"><img class="msg-quote-img" src="' + attrEsc(q) + '" alt="图片" loading="lazy" decoding="async"></div>';
 }
 const qs = quoteTextSafe(q);
+const _lq = __lyricQ(qs); if (_lq) return _lq; // v940 歌词摘句
 return '<div class="msg-quote"><span class="msg-quote-text">' + (window.mochiInlineTextHtml ? window.mochiInlineTextHtml(FQ(qs)) : escTxtBr(FQ(qs))) + '</span></div>'; // FIX 2026-09-13 #394 引用块内嵌令牌转图
 }
 /* v939：外文歌词的中文译文是异步拉回来的，TA 自动摘句（含「引用给 TA」）常赶在译文到位前发出，
@@ -43472,10 +43509,15 @@ return '<div class="msg-quote"><span class="msg-quote-text">' + (window.mochiInl
 window.mochiLyricQuoteSync = function (songName, pairs) {
 try {
 if (!songName || !Array.isArray(pairs) || !pairs.length) return 0;
-const norm = (s) => String(s == null ? '' : s).replace(/^[\s【】\[\]()（）]+|[\s【】\[\]()（）]+$/g, '').trim();
+/* v940：归一化去掉全部空白/标点、统一全半角括号与大小写，长歌词行的细微差异也能对上 */
+const norm = (s) => String(s == null ? '' : s)
+.replace(/[（(]/g, '(').replace(/[）)]/g, ')')
+.replace(/[\s【】\[\]()（）,，.。!！?？'’"“”·、:：;；]/g, '')
+.toLowerCase();
 const map = {};
 pairs.forEach(p => { if (p && p.src && p.tr) map[norm(p.src)] = String(p.tr).trim(); });
-if (!Object.keys(map).length) return 0;
+const keys = Object.keys(map);
+if (!keys.length) return 0;
 let changed = 0;
 for (let i = 0; i < msgs.length; i++) {
 const r = msgs[i];
@@ -43485,7 +43527,16 @@ if (lines.length !== 2) continue;              // 3 行＝原文+译文+落款�
 const orig = lines[0], tail = lines[1];
 if (tail.indexOf('——《') !== 0) continue;         // 只认「歌词摘句」引用块
 if (tail.indexOf('《' + songName + '》') < 0) continue;
-const tr = map[norm(orig)];
+const nOrig = norm(orig);
+let tr = map[nOrig];
+/* v940：长歌词行若只是标点/大小写略有出入，按「互相包含且长度接近」兜底，避免误补别的句子 */
+if (!tr && nOrig) {
+for (let k = 0; k < keys.length; k++) {
+const kk = keys[k]; if (!kk) continue;
+const a = Math.min(kk.length, nOrig.length), b = Math.max(kk.length, nOrig.length);
+if (b && a / b >= 0.75 && (kk.indexOf(nOrig) >= 0 || nOrig.indexOf(kk) >= 0)) { tr = map[kk]; break; }
+}
+}
 if (!tr) continue;
 r.quote.t = orig + '\n' + tr + '\n' + tail;
 changed++;
@@ -56379,6 +56430,8 @@ if (di > 0 && str.length - di > 120) str = str.slice(0, di).trim();
 return str;
 }
 function gcQuoteHtml(q) {
+const __gcH = (s) => (window.mochiInlineTextHtml ? window.mochiInlineTextHtml(s) : escTxtBr(s));
+const __gcLyric = (s) => (window.mochiLyricQuoteHtml ? window.mochiLyricQuoteHtml(s, __gcH) : ''); // v940
 if (q && typeof q === 'object' && Array.isArray(q.imgs) && q.imgs.length) {
 const tRaw = gcQuoteTextSafe(q.t);
 const tOk = typeof tRaw === 'string' && tRaw && tRaw.indexOf('data:') !== 0;
@@ -56386,11 +56439,16 @@ return '<div class="msg-quote"><span class="msg-quote-imgs">' +
 q.imgs.map(s => '<img class="msg-quote-img" src="' + attrEsc(s) + '" alt="图片">').join('') +
 '</span>' + (tOk ? '<span class="msg-quote-text">' + (window.mochiInlineTextHtml ? window.mochiInlineTextHtml(tRaw) : escTxtBr(tRaw)) + '</span>' : '') + '</div>'; // FIX 2026-09-13 #394 群聊引用内嵌令牌转图
 }
+/* v940：歌词摘句引用（含无图片的引用对象）逐行渲染，长原文不裁译文 */
+if (q && typeof q === 'object' && typeof q.t === 'string') {
+const _lq = __gcLyric(gcQuoteTextSafe(q.t)); if (_lq) return _lq;
+}
 if (q && typeof q === 'string') {
 const qs = gcQuoteTextSafe(q);
 if (qs.indexOf('data:') === 0) {
 return '<div class="msg-quote"><img class="msg-quote-img" src="' + attrEsc(qs) + '" alt="图片"></div>';
 }
+const _lq = __gcLyric(qs); if (_lq) return _lq;
 return '<div class="msg-quote"><span class="msg-quote-text">' + (window.mochiInlineTextHtml ? window.mochiInlineTextHtml(qs) : escTxtBr(qs)) + '</span></div>'; // FIX 2026-09-13 #394 群聊引用内嵌令牌转图
 }
 return '';
