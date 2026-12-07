@@ -138644,6 +138644,69 @@ try {
 })();
 </script>
 
+
+<style>/* v942：桌面第二页音乐组件卡片内新增「悬浮播放小框」开关（与音乐页同款 toggle）
+   控制桌面迷你播放条 #desk-mini-player 显隐；卡片改为按内容自适应高度 */
+#music-widget{height:auto;min-height:190px;}
+#desk-float-toggle-row{display:flex;align-items:center;justify-content:space-between;
+  margin-top:10px;padding:9px 2px 0;border-top:1px solid rgba(0,0,0,.07);
+  font-size:12px;color:#555;user-select:none;-webkit-user-select:none;
+  -webkit-tap-highlight-color:transparent;}
+#desk-float-toggle-row[hidden]{display:none;}
+[data-theme="dark"] #desk-float-toggle-row{color:var(--soft-ink,#bbb);border-top-color:rgba(255,255,255,.09);}
+</style>
+<script>/* v942：桌面第二页「悬浮播放小框」开关。
+   只新增这一处开关；音乐页 #music-float-en（另一套可拖动悬浮面板）完全不动；
+   桌面迷你播放条 #desk-mini-player 与右上角 #dmp-toggle 的原逻辑也完全不动，
+   本开关与右上角开关同源（xy-home-v2 / dmp-on），双向同步。 */
+if (window.__mochiLoaded) window.__mochiLoaded.push("v942.js");
+(function () {
+try {
+  var mw = document.getElementById('music-widget');
+  if (!mw || document.getElementById('desk-float-toggle-row')) return;
+  var row = document.createElement('div');
+  row.id = 'desk-float-toggle-row';
+  row.innerHTML = '<span>悬浮播放小框</span>' +
+    '<label class="toggle"><input type="checkbox" id="desk-float-en"><span class="tk"></span></label>';
+  var controls = mw.querySelector('.mw-controls');
+  if (controls && controls.parentNode === mw) mw.insertBefore(row, controls.nextSibling);
+  else mw.appendChild(row);
+  var box = row.querySelector('input');
+  function store942() { try { return window.xyStore ? window.xyStore('xy-home-v2') : null; } catch (e) { return null; } }
+  function on942() { var st = store942(); return !(st && String(st.get('dmp-on') || '1') === '0'); }
+  function editing942() {
+    try {
+      var ph = document.getElementById('page-phone');
+      if (ph && (ph.classList.contains('decor-on') || ph.classList.contains('desk-move-mode'))) return true;
+      var gs = document.querySelectorAll('.app-grid');
+      for (var i = 0; i < gs.length; i++) if (gs[i].classList.contains('editing')) return true;
+    } catch (e) {}
+    return false;
+  }
+  function sync942() {
+    var on = on942();
+    try { box.checked = on; } catch (e) {}
+    try { row.hidden = editing942(); } catch (e) {}
+    try { var tg = document.getElementById('dmp-toggle'); if (tg) tg.classList.toggle('off', !on); } catch (e) {}
+  }
+  box.addEventListener('change', function () {
+    var st = store942();
+    if (!st) { sync942(); return; }
+    if (box.checked) st.remove('dmp-on'); else st.set('dmp-on', '0');
+    try { if (window.__mochiRefreshDmp) window.__mochiRefreshDmp(); } catch (e) {}
+    try { if (window.toast) window.toast(box.checked ? '悬浮播放小框已开启' : '悬浮播放小框已关闭'); } catch (e) {}
+    sync942();
+  });
+  /* 右上角原开关被点击后，本开关跟着同步（两条入口状态永远一致） */
+  try {
+    var tg2 = document.getElementById('dmp-toggle');
+    if (tg2) tg2.addEventListener('click', function () { setTimeout(sync942, 60); });
+  } catch (e) {}
+  setInterval(sync942, 700);
+  sync942();
+} catch (eX) { try { console.error('[v942]', eX && eX.message); } catch (y) {} }
+})();
+</script>
 </body>
 </html>
 <!-- __MOCHI_EOF__ mvun297n -->
