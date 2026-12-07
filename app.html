@@ -138012,7 +138012,8 @@ try {
 
   /* ---------- 2. 桌面右上角悬浮播放小框 ---------- */
   var ph = document.getElementById('page-phone');
-  if (ph && !document.getElementById('desk-mini-player')) {
+  /* v943（用户直派）：桌面右上角悬浮播放小框功能条已删除——整块不再执行 */
+  if (false && ph && !document.getElementById('desk-mini-player')) {
     var box = document.createElement('div');
     box.id = 'desk-mini-player';
     box.innerHTML =
@@ -138208,7 +138209,8 @@ try {
 
   /* ---------- 2. 播放器组件右上角「悬浮」开关：控制桌面右上角悬浮播放小框 ---------- */
   var mw = document.getElementById('music-widget');
-  if (mw && !document.getElementById('dmp-toggle')) {
+  /* v943（用户直派）：音乐组件右上角画中画图标开关已删除——整块不再执行 */
+  if (false && mw && !document.getElementById('dmp-toggle')) {
     var tg = document.createElement('button');
     tg.id = 'dmp-toggle';
     tg.type = 'button';
@@ -138645,8 +138647,9 @@ try {
 </script>
 
 
-<style>/* v942：桌面第二页音乐组件卡片内新增「悬浮播放小框」开关（与音乐页同款 toggle）
-   控制桌面迷你播放条 #desk-mini-player 显隐；卡片改为按内容自适应高度 */
+<style>/* v943：桌面第二页音乐组件卡片内的「悬浮播放小框」开关（与音乐页同款 toggle）
+   现在与音乐页 #music-float-en 同源联动；桌面右上角小胶囊功能条与画中画图标已删除。
+   卡片按内容自适应高度 */
 #music-widget{height:auto;min-height:190px;}
 #desk-float-toggle-row{display:flex;align-items:center;justify-content:space-between;
   margin-top:10px;padding:9px 2px 0;border-top:1px solid rgba(0,0,0,.07);
@@ -138654,14 +138657,19 @@ try {
   -webkit-tap-highlight-color:transparent;}
 #desk-float-toggle-row[hidden]{display:none;}
 [data-theme="dark"] #desk-float-toggle-row{color:var(--soft-ink,#bbb);border-top-color:rgba(255,255,255,.09);}
+/* v943 双保险：旧版本脚本或缓存万一注入过这两个元素，也不让它们显示 */
+#desk-mini-player,#dmp-toggle{display:none!important;}
 </style>
-<script>/* v942：桌面第二页「悬浮播放小框」开关。
-   只新增这一处开关；音乐页 #music-float-en（另一套可拖动悬浮面板）完全不动；
-   桌面迷你播放条 #desk-mini-player 与右上角 #dmp-toggle 的原逻辑也完全不动，
-   本开关与右上角开关同源（xy-home-v2 / dmp-on），双向同步。 */
-if (window.__mochiLoaded) window.__mochiLoaded.push("v942.js");
+<script>/* v943：删除桌面右上角的悬浮播放小框功能条（#desk-mini-player）与画中画
+   图标开关（#dmp-toggle）——源头已停止创建，这里再做一次 DOM 兜底清理。
+   桌面第二页「悬浮播放小框」开关保留，改为与音乐页 #music-float-en 同源：
+   点它＝点音乐页那个开关，音乐页自身代码一行未改。 */
+if (window.__mochiLoaded) window.__mochiLoaded.push("v943.js");
 (function () {
 try {
+  ['desk-mini-player', 'dmp-toggle'].forEach(function (id) {
+    try { var el = document.getElementById(id); if (el && el.parentNode) el.parentNode.removeChild(el); } catch (eR) {}
+  });
   var mw = document.getElementById('music-widget');
   if (!mw || document.getElementById('desk-float-toggle-row')) return;
   var row = document.createElement('div');
@@ -138672,9 +138680,9 @@ try {
   if (controls && controls.parentNode === mw) mw.insertBefore(row, controls.nextSibling);
   else mw.appendChild(row);
   var box = row.querySelector('input');
-  function store942() { try { return window.xyStore ? window.xyStore('xy-home-v2') : null; } catch (e) { return null; } }
-  function on942() { var st = store942(); return !(st && String(st.get('dmp-on') || '1') === '0'); }
-  function editing942() {
+  function musicBox() { return document.getElementById('music-float-en'); }
+  function on943() { var m = musicBox(); return m ? !!m.checked : true; }
+  function editing943() {
     try {
       var ph = document.getElementById('page-phone');
       if (ph && (ph.classList.contains('decor-on') || ph.classList.contains('desk-move-mode'))) return true;
@@ -138683,30 +138691,23 @@ try {
     } catch (e) {}
     return false;
   }
-  function sync942() {
-    var on = on942();
-    try { box.checked = on; } catch (e) {}
-    try { row.hidden = editing942(); } catch (e) {}
-    try { var tg = document.getElementById('dmp-toggle'); if (tg) tg.classList.toggle('off', !on); } catch (e) {}
+  function sync943() {
+    try { box.checked = on943(); } catch (e1) {}
+    try { row.hidden = editing943(); } catch (e2) {}
   }
   box.addEventListener('change', function () {
-    var st = store942();
-    if (!st) { sync942(); return; }
-    if (box.checked) st.remove('dmp-on'); else st.set('dmp-on', '0');
-    try { if (window.__mochiRefreshDmp) window.__mochiRefreshDmp(); } catch (e) {}
-    try { if (window.toast) window.toast(box.checked ? '悬浮播放小框已开启' : '悬浮播放小框已关闭'); } catch (e) {}
-    sync942();
+    var m = musicBox();
+    if (!m) { sync943(); return; }
+    if (m.checked !== box.checked) m.click();  /* 复用音乐页原有 change 逻辑 */
+    try { if (window.toast) window.toast(box.checked ? '悬浮播放小框已开启' : '悬浮播放小框已关闭'); } catch (e3) {}
+    sync943();
   });
-  /* 右上角原开关被点击后，本开关跟着同步（两条入口状态永远一致） */
-  try {
-    var tg2 = document.getElementById('dmp-toggle');
-    if (tg2) tg2.addEventListener('click', function () { setTimeout(sync942, 60); });
-  } catch (e) {}
-  setInterval(sync942, 700);
-  sync942();
-} catch (eX) { try { console.error('[v942]', eX && eX.message); } catch (y) {} }
+  setInterval(sync943, 700);
+  sync943();
+} catch (eX) { try { console.error('[v943]', eX && eX.message); } catch (y) {} }
 })();
 </script>
+
 </body>
 </html>
 <!-- __MOCHI_EOF__ mvun297n -->
