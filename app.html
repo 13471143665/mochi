@@ -3747,6 +3747,8 @@ color:#666; cursor:pointer; font-family:inherit; font-weight:600;
 min-height:38px;
 }
 .cc-g-chip.sel { background:#111; color:#fff; border-color:#111; }
+/* v939：已停用分组 → 分组栏胶囊里、分组名前面打一个红色小圆点提示 */
+.cc-g-off-dot { display:inline-block; width:7px; height:7px; border-radius:50%; background:#e5484d; flex:0 0 auto; margin-right:5px; box-shadow:0 0 0 2px rgba(229,72,77,.16); vertical-align:middle; }
 .cc-img {
 width:52px; height:52px; border-radius:10px; object-fit:cover; display:block;
 border:1px solid rgba(0,0,0,.06);
@@ -43464,6 +43466,37 @@ return '<div class="msg-quote"><img class="msg-quote-img" src="' + attrEsc(q) + 
 const qs = quoteTextSafe(q);
 return '<div class="msg-quote"><span class="msg-quote-text">' + (window.mochiInlineTextHtml ? window.mochiInlineTextHtml(FQ(qs)) : escTxtBr(FQ(qs))) + '</span></div>'; // FIX 2026-09-13 #394 引用块内嵌令牌转图
 }
+/* v939：外文歌词的中文译文是异步拉回来的，TA 自动摘句（含「引用给 TA」）常赶在译文到位前发出，
+   引用块里就只剩「原文 + 落款」。译文合并进歌词后，把译文同步补进这些已发出的引用块，
+   历史消息也一并补齐 —— 修「他引用时译文没有同步过来」。 */
+window.mochiLyricQuoteSync = function (songName, pairs) {
+try {
+if (!songName || !Array.isArray(pairs) || !pairs.length) return 0;
+const norm = (s) => String(s == null ? '' : s).replace(/^[\s【】\[\]()（）]+|[\s【】\[\]()（）]+$/g, '').trim();
+const map = {};
+pairs.forEach(p => { if (p && p.src && p.tr) map[norm(p.src)] = String(p.tr).trim(); });
+if (!Object.keys(map).length) return 0;
+let changed = 0;
+for (let i = 0; i < msgs.length; i++) {
+const r = msgs[i];
+if (!r || !r.quote || typeof r.quote !== 'object') continue;
+const lines = String(r.quote.t == null ? '' : r.quote.t).split('\n');
+if (lines.length !== 2) continue;              // 3 行＝原文+译文+落款，已经有译文了
+const orig = lines[0], tail = lines[1];
+if (tail.indexOf('——《') !== 0) continue;         // 只认「歌词摘句」引用块
+if (tail.indexOf('《' + songName + '》') < 0) continue;
+const tr = map[norm(orig)];
+if (!tr) continue;
+r.quote.t = orig + '\n' + tr + '\n' + tail;
+changed++;
+}
+if (changed) {
+try { saveMsgs(); } catch (eS) {}
+try { if (typeof renderWindow === 'function') renderWindow(true, true); } catch (eR) {}
+}
+return changed;
+} catch (e) { return 0; }
+}
 let inplaceDrafts = {};
 let inplaceFocusIdx = -1;
 document.addEventListener('focusin', (e) => {
@@ -60133,6 +60166,7 @@ maxSide: maxSide, mime: mime, quality: quality, opaque: mime === 'image/jpeg', t
 function renderGroupsBar() {
 if (!groups) return;
 if (!groupsBar) return;
+const keepScroll = groupsBar.scrollLeft;   /* v939：重绘后保持横向滚动位置 */
 groupsBar.innerHTML = '';
 let grps = groups[cur] || [];
 if (ccScope === 'own' && cur === 'pick') grps = [['灵感拾取', pickedList()]];
@@ -60142,7 +60176,17 @@ const chips = [['', '全部', allCount]].concat(grps.map(g => [g[0], g[0], Array
 chips.forEach(([val, label, n]) => {
 const c = document.createElement('span');
 c.className = 'cc-g-chip' + (curGroup === val ? ' sel' : '');
-c.textContent = label + ' (' + n + ')';
+/* v939：已停用分组，在分组名字前面打一个红色小圆点，分组栏里一眼可见 */
+let off = false;
+try { off = !!val && isGroupOff(ccOffScope(), cur, val); } catch (eOff) {}
+if (off) {
+const dot = document.createElement('i');
+dot.className = 'cc-g-off-dot';
+dot.setAttribute('aria-label', '已停用');
+c.appendChild(dot);
+c.title = '该分组已停用';
+}
+c.appendChild(document.createTextNode(label + ' (' + n + ')'));
 c.addEventListener('click', () => {
 curGroup = val;
 if (manageMode) { selected.clear(); updateCount(); }
@@ -60151,6 +60195,7 @@ render();
 });
 groupsBar.appendChild(c);
 });
+groupsBar.scrollLeft = keepScroll;
 }
 function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
 const ICON_EYE_ON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
@@ -60258,6 +60303,8 @@ tog.classList.toggle('off', off);
 tog.title = off ? '启用该分组' : '停用该分组';
 tog.innerHTML = off ? ICON_EYE_OFF : ICON_EYE_ON;
 }
+/* v939：停用状态变了，分组栏胶囊上的红点也要跟着变 */
+try { renderGroupsBar(); } catch (eBar) {}
 }
 function ccCardSplit(c) {
 const s = typeof c === 'string' ? c : '';
@@ -77699,23 +77746,30 @@ function loadTr(m) {
   injectTrStyle();
   var cached = String(m.tlrc || '');
   if (cached) { if (mergeTr(lrcParse(cached))) paintLyric(); }
+  /* v939：缓存译文合并后，顺手把聊天里已发出的缺译文摘句引用补齐（历史消息也一起修） */
+  if (cached) syncLyricQuotes(m);
   if (!needTr(ly.lines)) return;
   var nid = String(m.neteaseId || '');
   if (!nid) return;
   var wantId = m.id;
-  if (m.__trTried === nid) return;
-  m.__trTried = nid;
+  /* v939：只有成功拿到译文才记「已完成」，网络抖动 / 空结果下次还能重试。
+     原来一发请求就把 __trTried 记上，失败一次这首歌就永远没有译文了。 */
+  if (m.__trDone === nid || m.__trPending === nid) return;
+  m.__trPending = nid;
   fetch('https://music-api.gdstudio.xyz/api.php?types=lyric&source=netease&id=' + encodeURIComponent(nid))
     .then(function (r) { return r.json(); })
     .then(function (j) {
       var raw = String((j && j.tlyric) || '');
-      if (!raw) return;
+      if (!raw) { m.__trPending = null; return; }
       m.tlrc = raw;
+      m.__trDone = nid;
+      m.__trPending = null;
       try { if (P.saveTlrc) P.saveTlrc(m.id, raw); } catch (e) {}
       if (ly.id !== wantId) return;
       if (mergeTr(lrcParse(raw))) paintLyric();
+      syncLyricQuotes(m);                /* v939：译文到位 → 同步进已发出的引用块 */
     })
-    .catch(function () {});
+    .catch(function () { m.__trPending = null; });
 }
 /* 摘句/引用/进字卡统一走这里：原文 +（有译文时）换行接中文 */
 function lineOut(i) {
@@ -77723,7 +77777,38 @@ function lineOut(i) {
   if (!l) return '';
   var t = String(l.txt || '').trim();
   var tr = String(l.tr || '').trim();
+  /* v939：译文还在异步请求、没 merge 进 ly.lines 时，先从歌曲缓存的 tlrc 按时间戳同步补一次，
+     这样 TA 摘句/引用给 TA 当场就能把译文带出去，不必等回填。 */
+  if (!tr && isForeignLine(t)) {
+    try {
+      var m = P.current();
+      var raw = m && String(m.tlrc || '');
+      if (raw) {
+        var ls = lrcParse(raw), best = null, bd = 1e9;
+        for (var k = 0; k < ls.length; k++) {
+          var d = Math.abs((ls[k].t || 0) - (l.t || 0));
+          if (d < bd && String(ls[k].txt || '').trim()) { bd = d; best = ls[k]; }
+        }
+        if (best && bd <= 0.45) tr = String(best.txt).trim();
+      }
+    } catch (e) {}
+  }
   return tr ? (t + '\n' + tr) : t;
+}
+/* v939：译文到位后，把聊天里已经发出的、缺译文的歌词摘句引用块同步补上译文。
+   pairs = [{src: 原文, tr: 中文译文}]，由 ly.lines 里已合并译文的行生成。 */
+function syncLyricQuotes(m) {
+  try {
+    if (!m || typeof window.mochiLyricQuoteSync !== 'function') return;
+    var pairs = [];
+    for (var i = 0; i < ly.lines.length; i++) {
+      var L = ly.lines[i];
+      if (L && String(L.txt || '').trim() && String(L.tr || '').trim()) {
+        pairs.push({ src: String(L.txt).trim(), tr: String(L.tr).trim() });
+      }
+    }
+    if (pairs.length) window.mochiLyricQuoteSync(String(m.name || ''), pairs);
+  } catch (e) {}
 }
 
 function loadLyric(m, force) {
@@ -77945,6 +78030,7 @@ function closeQuote() {
 function sendQuote(toTa) {
   var cur = P.current();
   if (!cur || ly.sel < 0 || !ly.lines[ly.sel]) { toast('先点一句歌词'); return; }
+  try { loadTr(cur); } catch (eLt) {}   /* v939：译文没到位也先发，回来自动同步进引用块 */
   var line = lineOut(ly.sel);
   if (!line.trim()) { toast('这一句是空的，换一句'); return; }
   var q = { t: line + '\n——《' + (cur.name || '') + '》' + (cur.artist ? ' · ' + cur.artist : '') };
@@ -77993,6 +78079,7 @@ function taSayOne(silent) {
   }
   var i = taPick();
   if (i < 0) { if (!silent) toast('这一首没有可摘的句子'); return false; }
+  try { loadTr(cur); } catch (eLt) {}   /* v939：先把译文请求点起来，译文回来会自动回填这条引用 */
   var line = lineOut(i);
   /* v53（用户直派「歌词的摘取是他随机选择进专属字卡，不强制每首选取后加入，也不强制每首选取」）：
      摘句发到聊天不再强制同步进字卡库；进「专属字卡 → 歌词摘取」改由 lyricCardChance 随机掷，
