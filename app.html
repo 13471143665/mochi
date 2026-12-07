@@ -2963,6 +2963,9 @@ word-break:break-word; white-space:pre-wrap; max-width:100%;
 }
 .msg-quote.lyric .msg-lyric-tr { opacity:.7; }
 .msg-quote.lyric .msg-lyric-tail { display:none; }
+/* v941：收藏夹里的歌词摘句把歌名落款也显示出来，歌词才算有完整记录 */
+.fav-entry .msg-quote.lyric .msg-lyric-tail { display:block; opacity:.55; font-size:11px; margin-top:4px; }
+.fav-entry .msg-quote.lyric { margin-bottom:6px; }
 .msg-moods {
 display:flex; flex-wrap:wrap; align-items:center;
 gap:4px 10px; margin-top:5px; padding-top:5px;
@@ -47272,7 +47275,7 @@ const _fDup = fav.some(f => f.by === 'ta' && f.side === 'out' && (
 (!_fMk && String(f.text || '') === String(_fText || ''))
 ));
 if (!_fDup) {
-fav.push({ side: 'out', text: _fText, type: _fType, ts: _fTs, by: 'ta', parts: _fParts, mk: _fMk || undefined, reason: (window.favReasonPick ? window.favReasonPick() : '') });
+fav.push({ side: 'out', text: _fText, type: _fType, ts: _fTs, by: 'ta', parts: _fParts, mk: _fMk || undefined, quote: (window.favQuoteOfRec ? window.favQuoteOfRec(_fm) : undefined), reason: (window.favReasonPick ? window.favReasonPick() : '') });
 saveFav(fav);
 try { _favStore.set('fav-ta-msg-last-at', String(_favNow)); } catch (eT) {}
 try { favTagSyncDOM(_fMk || msgKeyOf({ ts: _fTs, side: 'out', type: _fType, text: _fText })); } catch (e2) {}
@@ -51265,6 +51268,23 @@ return true;
 } catch (e) { return false; }
 finally { _favCompactBusy = false; }
 }
+/* v941 修复：旧版收藏只存 text，歌词摘句的引用块（quote.t = 原文 / 译文 / ——《歌名》）
+   完全没被快照，收藏夹里只剩「这一句，想给你听」，他收藏 / 我收藏的歌词都没有记录。
+   这里把引用块一起存下来，所有收藏写入路径共用。 */
+function favQuoteOfRec(rec) {
+try {
+const q = rec && rec.quote;
+if (q == null) return undefined;
+if (typeof q === 'string') return q ? q.slice(0, 4000) : undefined;
+if (typeof q === 'object') {
+const o = { t: String(q.t == null ? '' : q.t).slice(0, 4000) };
+if (Array.isArray(q.imgs) && q.imgs.length) o.imgs = q.imgs.slice(0, 3);
+return (o.t || (o.imgs && o.imgs.length)) ? o : undefined;
+}
+} catch (e) {}
+return undefined;
+}
+window.favQuoteOfRec = favQuoteOfRec;
 function favPartsOfRec(rec) {
 if (!rec || !Array.isArray(rec.parts) || !rec.parts.length) return undefined;
 const out = [];
@@ -51700,7 +51720,8 @@ function favItemOfMsg(rec) {
 return { side: rec.side, text: rec.text, type: rec.type || 'text', ts: rec.ts || Date.now(), by: 'me',
 mk: msgKeyOf(rec) || undefined,
 mood: (rec.mood || []).slice(),
-parts: favPartsOfRec(rec) };
+parts: favPartsOfRec(rec),
+quote: favQuoteOfRec(rec) };
 }
 function chatMultiFav() {
 if (!chatSel.size) return;
@@ -52282,7 +52303,7 @@ const _dup = fav.some(f => (f.by || 'me') !== 'ta' && (
 if (_dup) {
 toast('已收藏过这条消息');
 } else {
-fav.push({ side: rec.side, text: rec.text, type: rec.type || 'text', ts: rec.ts || Date.now(), by: 'me', mk: _mk || undefined, mood: (rec.mood || []).slice(), parts: _parts });
+fav.push({ side: rec.side, text: rec.text, type: rec.type || 'text', ts: rec.ts || Date.now(), by: 'me', mk: _mk || undefined, mood: (rec.mood || []).slice(), parts: _parts, quote: favQuoteOfRec(rec) });
 /* v61/v81：表情包/图片收藏同步一份到「联系人的收藏」——只同步 TA 发来的；
    我自己发的不再生成「TA 收藏」假记录（用户直派：刚发出的表情包被误收藏） */
 const _isMediaMsg = (rec.type === 'sticker' || rec.type === 'image' || rec.type === 'img' || rec.type === 'voice') ||
@@ -52474,6 +52495,50 @@ function syncFavSortBtn() {
   b.classList.toggle('on', !favSortNewFirst);
   b.title = favSortNewFirst ? '当前：新收藏排最前，点击改为排最后' : '当前：新收藏排最后，点击改为排最前';
 }
+/* v941：老版本收藏记录里没有引用块快照。这里按 mk（优先）/ ts+side+text 从当前聊天
+   记录（含尚未并入的冷头历史）把 quote 补回已有收藏并落盘，
+   「他收藏 / 我收藏的歌词」不用重新收藏也能重新显示完整歌词。 */
+var _favQuoteHealSig = '';
+function favQuoteHeal(list) {
+try {
+if (!list || !list.length) return;
+let need = false;
+for (let i0 = 0; i0 < list.length; i0++) {
+const f0 = list[i0];
+if (f0 && f0.quote == null && (!f0.kind || f0.kind === 'msg')) { need = true; break; }
+}
+if (!need) return;
+let src = [];
+try { if (typeof msgs !== 'undefined' && msgs && msgs.length) src = src.concat(msgs); } catch (eM) {}
+try { if (typeof chatColdHead !== 'undefined' && chatColdHead && chatColdHead.length) src = src.concat(chatColdHead); } catch (eC) {}
+if (!src.length) return;
+const sig = favCid() + '|' + list.length + '|' + src.length;
+if (_favQuoteHealSig === sig) return;
+_favQuoteHealSig = sig;
+const byMk = {}, byST = {};
+src.forEach(function (r) {
+if (!r || r.quote == null) return;
+const q = favQuoteOfRec(r);
+if (!q) return;
+let mk = '';
+try { mk = (typeof msgKeyOf === 'function') ? msgKeyOf(r) : ''; } catch (eK) {}
+if (mk && !byMk[mk]) byMk[mk] = q;
+const k = (r.ts || 0) + '|' + (r.side || '') + '|' + String(r.text || '').slice(0, 120);
+if (!byST[k]) byST[k] = q;
+});
+let n = 0;
+list.forEach(function (f) {
+if (!f || f.quote != null || (f.kind && f.kind !== 'msg')) return;
+const k2 = (f.ts || 0) + '|' + (f.side || '') + '|' + String(f.text || '').slice(0, 120);
+const q = (f.mk && byMk[String(f.mk)]) || byST[k2];
+if (q) { f.quote = q; n++; }
+});
+if (n) {
+saveFav(list);
+try { toast('已补回 ' + n + ' 条收藏里的歌词引用'); } catch (eT) {}
+}
+} catch (e) { /* 自愈失败不影响收藏页正常使用 */ }
+}
 function renderFav() {
 if (!favList) return;
 /* v55：同一份数据 + 同一个分页不重复重建（进出收藏、点两次图标都不再整页重画） */
@@ -52481,6 +52546,7 @@ const _sig = favCid() + '|' + favTab + '|' + favKind + '|' + (favBatch ? 1 : 0) 
 if (_favSig === _sig && favList.firstChild) return;
 _favSig = _sig;
 const fav = getFav();
+favQuoteHeal(fav);
 const partnerName = chatPartnerName();
 const myName = chatUserName();
 const myFav = [];
@@ -52605,6 +52671,30 @@ const p = (x) => (x < 10 ? '0' + x : '' + x);
 return d.getFullYear() + '年' + (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + p(d.getHours()) + ':' + p(d.getMinutes());
 } catch (e) { return ''; }
 }
+/* v941：把收藏快照里的引用块画回气泡——歌词摘句逐行显示原文 + 译文 + 歌名落款，
+   普通引用回复保持原有 .msg-quote 样式；图片沿用收藏页的懒加载通道。 */
+function favQuoteHtml(q) {
+try {
+let t = '', imgs = [];
+if (typeof q === 'string') t = q;
+else if (q && typeof q === 'object') { t = String(q.t == null ? '' : q.t); imgs = Array.isArray(q.imgs) ? q.imgs.slice(0, 3) : []; }
+if (!t && !imgs.length) return '';
+const H = function (x) {
+try { return window.mochiInlineTextHtml ? window.mochiInlineTextHtml(x) : escTxtBr(x); }
+catch (eH) { return escTxt(x); }
+};
+if (t.indexOf('\n——《') >= 0 && window.mochiLyricQuoteHtml) {
+const lq = window.mochiLyricQuoteHtml(t, H);
+if (lq) return lq;   /* 自带 .msg-quote.lyric 外壳 */
+}
+let inner = '';
+if (imgs.length) inner += '<span class="msg-quote-imgs">' + imgs.map(function (u) {
+return favLazyImg(u, 'msg-quote-img', '图片');
+}).join('') + '</span>';
+if (t) inner += '<span class="msg-quote-text">' + H(t) + '</span>';
+return inner ? '<div class="msg-quote">' + inner + '</div>' : '';
+} catch (e) { return ''; }
+}
 function buildFavItem(f) {
 const kind = f.kind || 'msg';
 const wrap = document.createElement('div');
@@ -52654,6 +52744,8 @@ row.innerHTML = f.side === 'out'
 ? '<div class="msg-bubble"></div>' + side
 : side + '<div class="msg-bubble"></div>';
 const b = row.querySelector('.msg-bubble');
+/* v941：引用块（歌词）放在气泡正文上方，与聊天里看到的一致 */
+const _qHtml = favQuoteHtml(f.quote);
 if (f.parts && f.parts.length && f.parts.some(p => p && (p.k === 'img' || p.k === 'text'))) {
 const imgs = f.parts.filter(p => p && p.k === 'img' && p.v);
 const textPart = f.parts.filter(p => p && p.k === 'text').map(p => p.v).join(' ');
@@ -52695,6 +52787,7 @@ b.innerHTML = '<span style="opacity:.85">' + (window.mochiInlineTextHtml ? windo
 b.innerHTML = '<span style="opacity:.6">（图片）</span>';
 }
 }
+if (_qHtml) b.insertAdjacentHTML('afterbegin', _qHtml);
 if (f.mood && f.mood.length) {
 f.mood.forEach(md => {
 const dupFav = md.label != null && String(md.label) !== '' && String(md.label) === String(f.text == null ? '' : f.text);
