@@ -124325,6 +124325,15 @@ function buildFdBar(f) {
 var card = document.createElement('div');
 card.className = 'cal-card glass fd-fbar';
 card.setAttribute('data-fbar', f.id);
+/* v944（用户直派）：四象限与日记本的数据随「设置 → 通用 → 完整备份」统一导出/导入，
+   此界面只保留一个总数，不再放导出数据/导入数据/清空数据按钮与「全部功能 ›」入口。 */
+if (f.id === 'qd') {
+card.innerHTML =
+'<div class="fd-fbar-head"><span class="fd-fbar-name">' + esc(f.name) + ' · 数据管理</span></div>' +
+'<div class="fd-count" data-fcount="' + esc(f.id) + '">统计中…</div>' +
+'<div class="fd-fbar-tip">导出 / 导入请用 设置 → 通用 → 完整备份</div>';
+return card;
+}
 card.innerHTML =
 '<div class="fd-fbar-head"><span class="fd-fbar-name">' + esc(f.name) + ' · 数据管理</span>' +
 '<button class="fd-fbar-go" type="button" data-op="open" data-fid="' + esc(f.id) + '">全部功能 ›</button></div>' +
@@ -124340,9 +124349,17 @@ function mountFdBars() {
 FEATURES.forEach(function (f) {
 if (!f.page) return;
 var pageEl = document.getElementById(f.page);
-if (!pageEl || pageEl.querySelector('[data-fbar]')) return;
+if (!pageEl) return;
 var host = fdBarHost(f, pageEl);
 if (!host) return;
+/* v944：卡片可能被挂到功能页之外的容器（四象限设置 .qd-set-body 在 #qd-set 下，
+   而 f.page 指向 #qd-page）。原先在 pageEl 里查 [data-fbar] 永远查不到，
+   于是每 5 秒的定时挂载都会再加一张 → 截图里出现 4 张重复卡。改在真实容器里查，并顺手去重。 */
+var dup = host.querySelectorAll('[data-fbar="' + f.id + '"]');
+if (dup.length) {
+for (var k = 1; k < dup.length; k++) { try { dup[k].parentNode.removeChild(dup[k]); } catch (eD) {} }
+return;
+}
 host.appendChild(buildFdBar(f));   // 容器末尾：随内容滚动，位于该功能页最下方
 watchBarHost(f, host);
 });
@@ -124375,9 +124392,9 @@ if (!el || el.dataset.done) return;
 keysOf(f, curCid()).then(function (keys) {
 if (el.dataset.done) return;
 el.dataset.done = '1';
-if (!keys.length) { el.textContent = keys.incomplete ? '本机数据库未读到 · 稍候重试' : whereWord(f) + '暂无数据'; if (!keys.incomplete) el.classList.add('empty'); return; }
+if (!keys.length) { el.textContent = keys.incomplete ? '本机数据库未读到 · 稍候重试' : (f.id === 'qd' ? '共 0 项' : whereWord(f) + '暂无数据'); if (!keys.incomplete) el.classList.add('empty'); return; }
 return statKeys(keys).then(function (st) {
-el.textContent = st.total + ' 项 · ' + fmtSize(st.bytes) + (st.items ? ' · 约 ' + st.items + ' 条' : '');
+el.textContent = f.id === 'qd' ? ('共 ' + st.total + ' 项') : (st.total + ' 项 · ' + fmtSize(st.bytes) + (st.items ? ' · 约 ' + st.items + ' 条' : ''));
 });
 });
 }
@@ -138708,6 +138725,36 @@ try {
 })();
 </script>
 
+
+<style>/* v944：四象限设置页数据管理卡只留一个总数 */
+.fd-fbar-tip{margin-top:6px;font-size:10.5px;line-height:1.5;color:var(--muted,#999);}
+[data-theme="dark"] .fd-fbar-tip{color:#a89aa1;}
+/* 双保险：旧版缓存万一注入了带按钮的卡片，按钮与「全部功能」一律不显示 */
+[data-fbar="qd"] .fd-btns,[data-fbar="qd"] .fd-fbar-go{display:none!important;}
+</style>
+<script>/* v944：四象限设置页「四象限与日记本 · 数据管理」收敛为一条总数。
+   导出/导入统一走 设置 → 通用 → 完整备份（qd-* 数据本来就在整包备份里），
+   本页不再提供单功能导出/导入/清空。主改动在 feature-data 模块内，这里做兜底去重。 */
+if (window.__mochiLoaded) window.__mochiLoaded.push("v944.js");
+(function () {
+try {
+  function tidy944() {
+    var all = document.querySelectorAll('[data-fbar="qd"]');
+    for (var i = 1; i < all.length; i++) { try { all[i].parentNode.removeChild(all[i]); } catch (eR) {} }
+    var c = all[0]; if (!c) return;
+    /* 旧版缓存卡片兜底：去掉按钮与「全部功能」，补一行完整备份引导 */
+    var go = c.querySelector('.fd-fbar-go'); if (go) go.remove();
+    var btns = c.querySelector('.fd-btns'); if (btns) btns.remove();
+    if (!c.querySelector('.fd-fbar-tip')) {
+      var tip = document.createElement('div'); tip.className = 'fd-fbar-tip';
+      tip.textContent = '导出 / 导入请用 设置 → 通用 → 完整备份';
+      c.appendChild(tip);
+    }
+  }
+  tidy944(); setTimeout(tidy944, 1200); setTimeout(tidy944, 3000);
+} catch (eX) { try { console.error('[v944]', eX && eX.message); } catch (y) {} }
+})();
+</script>
 </body>
 </html>
 <!-- __MOCHI_EOF__ mvun297n -->
