@@ -43521,36 +43521,57 @@ const map = {};
 pairs.forEach(p => { if (p && p.src && p.tr) map[norm(p.src)] = String(p.tr).trim(); });
 const keys = Object.keys(map);
 if (!keys.length) return 0;
-let changed = 0;
-for (let i = 0; i < msgs.length; i++) {
-const r = msgs[i];
-if (!r || !r.quote || typeof r.quote !== 'object') continue;
-const lines = String(r.quote.t == null ? '' : r.quote.t).split('\n');
-if (lines.length !== 2) continue;              // 3 行＝原文+译文+落款，已经有译文了
-const orig = lines[0], tail = lines[1];
-if (tail.indexOf('——《') !== 0) continue;         // 只认「歌词摘句」引用块
-if (tail.indexOf('《' + songName + '》') < 0) continue;
-const nOrig = norm(orig);
-let tr = map[nOrig];
-/* v940：长歌词行若只是标点/大小写略有出入，按「互相包含且长度接近」兜底，避免误补别的句子 */
-if (!tr && nOrig) {
-for (let k = 0; k < keys.length; k++) {
-const kk = keys[k]; if (!kk) continue;
-const a = Math.min(kk.length, nOrig.length), b = Math.max(kk.length, nOrig.length);
-if (b && a / b >= 0.75 && (kk.indexOf(nOrig) >= 0 || nOrig.indexOf(kk) >= 0)) { tr = map[kk]; break; }
-}
-}
-if (!tr) continue;
-r.quote.t = orig + '\n' + tr + '\n' + tail;
-changed++;
-}
+const matchTr = function (orig) {
+  const nOrig = norm(orig);
+  let tr = map[nOrig];
+  /* v940：长歌词行若只是标点/大小写略有出入，按「互相包含且长度接近」兜底 */
+  if (!tr && nOrig) {
+    for (let k = 0; k < keys.length; k++) {
+      const kk = keys[k]; if (!kk) continue;
+      const a = Math.min(kk.length, nOrig.length), b = Math.max(kk.length, nOrig.length);
+      if (b && a / b >= 0.75 && (kk.indexOf(nOrig) >= 0 || nOrig.indexOf(kk) >= 0)) { tr = map[kk]; break; }
+    }
+  }
+  return tr;
+};
+const fixList = function (arr) {
+  let n = 0;
+  for (let i = 0; i < arr.length; i++) {
+    const r = arr[i];
+    const q = r && r.quote;
+    if (!q || typeof q !== 'object') continue;
+    const lines = String(q.t == null ? '' : q.t).split('\n');
+    if (lines.length !== 2) continue;              // 3 行＝原文+译文+落款，已经有译文了
+    const orig = lines[0], tail = lines[1];
+    if (tail.indexOf('——《') !== 0) continue;         // 只认「歌词摘句」引用块
+    if (tail.indexOf('《' + songName + '》') < 0) continue;
+    const tr = matchTr(orig);
+    if (!tr) continue;
+    q.t = orig + '\n' + tr + '\n' + tail;
+    n++;
+  }
+  return n;
+};
+let changed = fixList(msgs);
 if (changed) {
 try { saveMsgs(); } catch (eS) {}
 try { if (typeof renderWindow === 'function') renderWindow(true, true); } catch (eR) {}
 }
+/* v945：收藏快照里的歌词引用也一并补译文（旧实现只修 msgs，收藏里一直是「原文＋落款」）。
+   saveFav 会自增 _favVersion 并在下一帧重画收藏页，不用手动 renderFav。 */
+try {
+if (typeof getFav === 'function' && typeof saveFav === 'function') {
+const fav = getFav();
+if (fav && fav.length) {
+const n2 = fixList(fav);
+if (n2) { saveFav(fav); changed += n2; }
+}
+}
+} catch (eF) {}
 return changed;
 } catch (e) { return 0; }
 }
+
 let inplaceDrafts = {};
 let inplaceFocusIdx = -1;
 document.addEventListener('focusin', (e) => {
@@ -52502,24 +52523,29 @@ var _favQuoteHealSig = '';
 function favQuoteHeal(list) {
 try {
 if (!list || !list.length) return;
-let need = false;
+let need = 0;
 for (let i0 = 0; i0 < list.length; i0++) {
 const f0 = list[i0];
-if (f0 && f0.quote == null && (!f0.kind || f0.kind === 'msg')) { need = true; break; }
+if (!f0 || (f0.kind && f0.kind !== 'msg')) continue;
+if (f0.quote == null) { need++; continue; }
+const ft0 = (typeof f0.quote === 'object') ? String(f0.quote.t || '') : String(f0.quote || '');
+/* v945：已有「原文 + 落款」两行＝缺译文，也要尝试从聊天记录补回来 */
+if (ft0.indexOf('\n——《') >= 0 && ft0.split('\n').length === 2) need++;
 }
 if (!need) return;
 let src = [];
 try { if (typeof msgs !== 'undefined' && msgs && msgs.length) src = src.concat(msgs); } catch (eM) {}
 try { if (typeof chatColdHead !== 'undefined' && chatColdHead && chatColdHead.length) src = src.concat(chatColdHead); } catch (eC) {}
 if (!src.length) return;
-const sig = favCid() + '|' + list.length + '|' + src.length;
+const sig = favCid() + '|' + list.length + '|' + src.length + '|' + need;
 if (_favQuoteHealSig === sig) return;
 _favQuoteHealSig = sig;
 const byMk = {}, byST = {};
 src.forEach(function (r) {
 if (!r || r.quote == null) return;
-const q = favQuoteOfRec(r);
-if (!q) return;
+const q0 = favQuoteOfRec(r);
+if (!q0) return;
+const q = (typeof q0 === 'object') ? q0 : { t: String(q0) };
 let mk = '';
 try { mk = (typeof msgKeyOf === 'function') ? msgKeyOf(r) : ''; } catch (eK) {}
 if (mk && !byMk[mk]) byMk[mk] = q;
@@ -52528,10 +52554,18 @@ if (!byST[k]) byST[k] = q;
 });
 let n = 0;
 list.forEach(function (f) {
-if (!f || f.quote != null || (f.kind && f.kind !== 'msg')) return;
+if (!f || (f.kind && f.kind !== 'msg')) return;
 const k2 = (f.ts || 0) + '|' + (f.side || '') + '|' + String(f.text || '').slice(0, 120);
 const q = (f.mk && byMk[String(f.mk)]) || byST[k2];
-if (q) { f.quote = q; n++; }
+if (!q || typeof q !== 'object' || !q.t) return;
+if (f.quote == null) { f.quote = q; n++; return; }
+/* v945：聊天里的引用块已有译文（3 行），收藏快照还是 2 行时，用聊天版本回填 */
+const ft = (typeof f.quote === 'object') ? String(f.quote.t || '') : String(f.quote || '');
+const qt = String(q.t || '');
+if (ft.indexOf('\n——《') >= 0 && qt.indexOf('\n——《') >= 0 && qt.split('\n').length > ft.split('\n').length) {
+if (typeof f.quote === 'object') f.quote.t = qt; else f.quote = qt;
+n++;
+}
 });
 if (n) {
 saveFav(list);
@@ -52539,6 +52573,8 @@ try { toast('已补回 ' + n + ' 条收藏里的歌词引用'); } catch (eT) {}
 }
 } catch (e) { /* 自愈失败不影响收藏页正常使用 */ }
 }
+
+
 function renderFav() {
 if (!favList) return;
 /* v55：同一份数据 + 同一个分页不重复重建（进出收藏、点两次图标都不再整页重画） */
@@ -77767,25 +77803,52 @@ function bindRail() {
 
 /* ---------- 歌词 ---------- */
 function lrcParse(txt) {
-  var out = [];
+  var out = [], plain = [];
   var CREDIT = /^(作词|作曲|编曲|制作人|监制|出品|发行|录音|录音师|录音助理|录音工程|混音|混音工程|母带|[和合]声|[和合]声编写|吉他|贝斯|鼓|键盘|弦乐|OP|SP|词|曲)\s*[:：]/i;
   String(txt || '').split(/\r?\n/).forEach(function (line) {
-    var stamps = line.match(/\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\]/g);
-    if (!stamps) return;
-    var body = line.replace(/\[[^\]]*\]/g, '').trim();
+    var raw = String(line || '');
+    var body = raw.replace(/\[[^\]]*\]/g, '').trim();
     if (!body) return;
     if (CREDIT.test(body)) return;
-    if (out.length < 6 && /^.{1,30}\s+-\s+.{1,30}(\(|（|$)/.test(body)) return;
-    stamps.forEach(function (s) {
-      var q = s.match(/\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/);
+    /* v945：无时间戳的纯文本歌词也收着，末尾按行铺时间轴兜底整首显示 */
+    plain.push(body);
+    var stamps = raw.match(/\[\d{1,3}:\d{1,2}(?:[.:]\d{1,6})?\]/g);
+    if (!stamps) return;
+    /* v945：只在「整首还没拿到歌词行」且确实像「歌名 - 歌手」时跳过，避免误杀正文 */
+    if (!out.length && /^.{1,30}\s+-\s+.{1,30}(\(|（|$)/.test(body)) return;
+    stamps.forEach(function (st) {
+      var q = st.match(/\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,6}))?\]/);
       if (!q) return;
       var t = Number(q[1]) * 60 + Number(q[2]) + (q[3] ? Number((q[3] + '00').slice(0, 3)) / 1000 : 0);
       out.push({ t: t, txt: body });
     });
   });
   out.sort(function (a, b) { return a.t - b.t; });
+  if (!out.length && plain.length) {
+    plain.slice(0, 400).forEach(function (t, i) { out.push({ t: i * 4, txt: t }); });
+  }
   return out;
 }
+/* v945：歌词 / 译文独立缓存，不再只靠 library 整包（配额满时整包写入会失败，缓存就丢了） */
+function yzLrcKey(m, kind) { return kind + String((m && (m.neteaseId || m.id)) || ''); }
+function yzLrcGet(m, kind) {
+  try { var st = window.activeStore && window.activeStore(); return st ? String(st.get(yzLrcKey(m, kind)) || '') : ''; }
+  catch (e) { return ''; }
+}
+function yzLrcPut(m, kind, raw) {
+  try { var st = window.activeStore && window.activeStore(); if (st && raw) st.set(yzLrcKey(m, kind), String(raw)); } catch (e) {}
+}
+/* v945：单源带超时，任一接口卡死不再拖住整条链路 */
+function lrcFetch(url, ms, asJson) {
+  var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+  var t = ctl ? setTimeout(function () { try { ctl.abort(); } catch (eA) {} }, ms || 7000) : null;
+  var fin = function () { if (t) clearTimeout(t); };
+  return Promise.resolve()
+    .then(function () { return fetch(url, ctl ? { signal: ctl.signal } : undefined); })
+    .then(function (r) { return asJson ? r.json() : r.text(); })
+    .then(function (v) { fin(); return v; }, function (e) { fin(); throw e; });
+}
+
 var LRC_SIZE_KEY = ':yz-lrc-size';
 var lsize = 'm';
 try { lsize = localStorage.getItem((window.activePrefix ? window.activePrefix() : '') + LRC_SIZE_KEY) || 'm'; } catch (e) {}
@@ -77895,33 +77958,46 @@ function mergeTr(list) {
 function loadTr(m) {
   if (!m) return;
   injectTrStyle();
-  var cached = String(m.tlrc || '');
+  /* v945：译文三个来源 —— 歌曲缓存 / 独立缓存 / vkeys 随歌词一起返回的 trans */
+  var cached = String(m.tlrc || '') || yzLrcGet(m, 'yz-tlrc-') || String(m.__vkeysTrans || '');
   if (cached) { if (mergeTr(lrcParse(cached))) paintLyric(); }
-  /* v939：缓存译文合并后，顺手把聊天里已发出的缺译文摘句引用补齐（历史消息也一起修） */
   if (cached) syncLyricQuotes(m);
   if (!needTr(ly.lines)) return;
   var nid = String(m.neteaseId || '');
   if (!nid) return;
   var wantId = m.id;
-  /* v939：只有成功拿到译文才记「已完成」，网络抖动 / 空结果下次还能重试。
-     原来一发请求就把 __trTried 记上，失败一次这首歌就永远没有译文了。 */
+  /* v939：只有成功拿到译文才记「已完成」，网络抖动 / 空结果下次还能重试 */
   if (m.__trDone === nid || m.__trPending === nid) return;
   m.__trPending = nid;
-  fetch('https://music-api.gdstudio.xyz/api.php?types=lyric&source=netease&id=' + encodeURIComponent(nid))
-    .then(function (r) { return r.json(); })
-    .then(function (j) {
-      var raw = String((j && j.tlyric) || '');
-      if (!raw) { m.__trPending = null; return; }
-      m.tlrc = raw;
-      m.__trDone = nid;
-      m.__trPending = null;
-      try { if (P.saveTlrc) P.saveTlrc(m.id, raw); } catch (e) {}
-      if (ly.id !== wantId) return;
-      if (mergeTr(lrcParse(raw))) paintLyric();
-      syncLyricQuotes(m);                /* v939：译文到位 → 同步进已发出的引用块 */
-    })
-    .catch(function () { m.__trPending = null; });
+  var hit = false;
+  function doneTr(raw) {
+    if (hit || !raw) return;
+    hit = true;
+    m.tlrc = String(raw);
+    m.__trDone = nid;
+    m.__trPending = null;
+    yzLrcPut(m, 'yz-tlrc-', raw);
+    try { if (P.saveTlrc) P.saveTlrc(m.id, raw); } catch (eS) {}
+    if (ly.id !== wantId) return;
+    if (mergeTr(lrcParse(raw))) paintLyric();
+    syncLyricQuotes(m);                 /* 译文到位 → 同步进聊天与收藏的已发出引用块 */
+  }
+  function viaVkeysTr() {
+    return lrcFetch('https://api.vkeys.cn/v2/music/netease/lyric?id=' + encodeURIComponent(nid), 7000, true)
+      .then(function (j) { var d = (j && j.data) || {}; return String(d.trans || d.tlyric || d.tlrc || ''); });
+  }
+  function viaGdTr() {
+    return lrcFetch('https://music-api.gdstudio.xyz/api.php?types=lyric&source=netease&id=' + encodeURIComponent(nid), 7000, true)
+      .then(function (j) { return String((j && j.tlyric) || ''); });
+  }
+  /* v945：并发竞速，gdstudio 已 521 下线也不再让外文歌词永远拿不到译文 */
+  var tasks = [viaVkeysTr, viaGdTr].map(function (fn) {
+    return Promise.resolve().then(fn).then(function (raw) { try { doneTr(raw); } catch (eD) {} }, function () {});
+  });
+  Promise.all(tasks).then(function () { if (!hit) m.__trPending = null; });
 }
+
+
 /* 摘句/引用/进字卡统一走这里：原文 +（有译文时）换行接中文 */
 function lineOut(i) {
   var l = ly.lines[i];
@@ -77964,27 +78040,32 @@ function syncLyricQuotes(m) {
 
 function loadLyric(m, force) {
   if (!m) return;
-  if (!force && ly.id === m.id && ly.state !== 'idle') return;
-  ly = { id: m.id, lines: [], state: 'loading', err: '', idx: -2, hold: 0, sel: -1 };
+  /* v945：上次取失败（state='none'）时再进歌词页要自动重取，别一直卡在「歌词没取到」；
+     4 秒内不重复打接口，避免反复进出手抖刷请求。 */
+  var same = (ly.id === m.id);
+  if (!force && same && (ly.state === 'loading' || ly.state === 'ok')) return;
+  if (!force && same && ly.state === 'none' && Date.now() - (ly.failAt || 0) < 4000) return;
+  ly = { id: m.id, lines: [], state: 'loading', err: '', idx: -2, hold: 0, sel: -1, failAt: 0 };
   closeQuote();
   paintLyric();
 
-  var cached = String(m.lrc || '');
+  var cached = String(m.lrc || '') || yzLrcGet(m, 'yz-lrc-');
   if (cached) {
     var ls0 = lrcParse(cached);
     if (ls0.length) { ly.lines = ls0; absorbInlineTr(); ly.state = 'ok'; paintLyric(); loadTr(m); setTimeout(lyricCardChance, 400); return; }
   }
   var nid = String(m.neteaseId || '');
-  if (!nid) { ly.state = 'none'; ly.err = '本地歌曲暂无歌词'; paintLyric(); return; }
-
   var done = false;
   var timer = setTimeout(function () { if (!done) miss('歌词接口超时，稍后再试'); }, 15000);
   function ok(lines, raw) {
     if (done) return; done = true; clearTimeout(timer);
     if (ly.id !== m.id) return;
-    if (!lines || !lines.length) { miss('这一首没有歌词（多半是纯音乐）'); return; }
+    if (!lines || !lines.length) { done = false; miss('这一首没有歌词（多半是纯音乐）'); return; }
     ly.lines = lines; absorbInlineTr(); ly.state = 'ok'; ly.err = '';
-    if (raw) { try { m.lrc = raw; if (P.saveLyric) P.saveLyric(m.id, raw); } catch (e) {} }
+    if (raw) {
+      try { m.lrc = raw; if (P.saveLyric) P.saveLyric(m.id, raw); } catch (e) {}
+      yzLrcPut(m, 'yz-lrc-', raw);
+    }
     paintLyric();
     loadTr(m);
     setTimeout(lyricCardChance, 400);
@@ -77992,42 +78073,42 @@ function loadLyric(m, force) {
   function miss(msg) {
     if (done) return; done = true; clearTimeout(timer);
     if (ly.id !== m.id) return;
-    ly.state = 'none'; ly.err = msg || '歌词没取到，联网后再试'; paintLyric();
+    ly.state = 'none'; ly.err = msg || '歌词没取到，联网后再试'; ly.failAt = Date.now(); paintLyric();
   }
+  if (!nid) { miss('本地歌曲暂无歌词'); return; }
   function take(raw) {
-    var lines = lrcParse(raw);
-    if (lines.length) { ok(lines, raw); return true; }
+    if (!raw) return false;
+    var lines = lrcParse(String(raw));
+    if (lines.length) { ok(lines, String(raw)); return true; }
     return false;
   }
-  function viaGd() {
-    return fetch('https://music-api.gdstudio.xyz/api.php?types=lyric&source=netease&id=' + encodeURIComponent(nid))
-      .then(function (r) { return r.json(); })
-      .then(function (j) { return take((j && (j.lyric || j.lrc)) || ''); })
-      .catch(function () { return false; });
+  function viaVkeys() {
+    return lrcFetch('https://api.vkeys.cn/v2/music/netease/lyric?id=' + encodeURIComponent(nid), 7000, true)
+      .then(function (j) {
+        var d = (j && j.data) || {};
+        try { if (d.trans) m.__vkeysTrans = String(d.trans); } catch (eT) {}
+        return String(d.lrc || d.lyric || d.yrc || '');
+      });
   }
   function viaMeting() {
-    return fetch('https://api.injahow.cn/meting/?server=netease&type=lrc&id=' + encodeURIComponent(nid))
-      .then(function (r) { return r.text(); })
-      .then(function (t) { return take(t); })
-      .catch(function () { return false; });
+    return lrcFetch('https://api.injahow.cn/meting/?server=netease&type=lrc&id=' + encodeURIComponent(nid), 7000, false);
   }
-  function viaVkeys() {
-    return fetch('https://api.vkeys.cn/v2/music/netease/lyric?id=' + encodeURIComponent(nid))
-      .then(function (r) { return r.json(); })
-      .then(function (j) { return take((j && j.data && (j.data.lrc || j.data.lyric)) || ''); })
-      .catch(function () { return false; });
+  function viaGd() {
+    return lrcFetch('https://music-api.gdstudio.xyz/api.php?types=lyric&source=netease&id=' + encodeURIComponent(nid), 7000, true)
+      .then(function (j) { return String((j && (j.lyric || j.lrc)) || ''); });
   }
-  viaGd().then(function (hit) {
-    if (done || hit) return;
-    return viaMeting().then(function (hit2) {
-      if (done || hit2) return;
-      return viaVkeys().then(function (hit3) {
-        if (done || hit3) return;
-        miss('歌词没取到 · 检查网络后再试');
-      });
-    });
+  /* v945：三源同时发，谁先返回有效歌词用谁；全部落空才提示，单源挂掉不再拖垮整条链路 */
+  var tasks = [viaVkeys, viaMeting, viaGd].map(function (fn) {
+    return Promise.resolve().then(fn).then(function (raw) {
+      try { return (!done && raw) ? !!take(raw) : false; } catch (eK) { return false; }
+    }, function () { return false; });
+  });
+  Promise.all(tasks).then(function (rs) {
+    if (done || rs.indexOf(true) >= 0) return;
+    miss('歌词没取到 · 检查网络后再试');
   });
 }
+
 
 function followLyric(force) {
   if (!isLyricOpen() || !ly.lines.length) return;
@@ -134490,12 +134571,9 @@ if (window.__mochiLoaded) window.__mochiLoaded.push("mobile-adapt.js");
             '<input type="text" data-ce-skip="1" id="qd-search-date" placeholder="日期 2026-11" autocomplete="off">' +
           '</div>' +
           '<div class="qd-dsec-h qd-route-hd"><span>成长路线<i id="qd-route-n"></i></span>' +
-            '<div class="qd-daynav">' +
-              '<button id="qd-dprev" aria-label="最早记录"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>' +
-              '<button id="qd-dnext" aria-label="最新记录"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M19 12l-7 7-7-7"/></svg></button>' +
-            '</div>' +
+            '<button class="fav-sort-btn qd-route-sort" id="qd-route-sort" type="button" title="切换成长路线排序">新在前</button>' +
           '</div>' +
-          '<div class="qd-list" id="qd-list"></div>' +
+'<div class="qd-list" id="qd-list"></div>' +
         '</div>' +
       '</div>';
     D.body.appendChild(diary);
@@ -134635,8 +134713,16 @@ if (window.__mochiLoaded) window.__mochiLoaded.push("mobile-adapt.js");
 
     on($('qd-search'), 'input', renderDiary);
     on($('qd-search-date'), 'input', renderDiary);
-    on($('qd-dprev'), 'click', function () { scrollDiary('oldest'); });
-    on($('qd-dnext'), 'click', function () { scrollDiary('latest'); });
+    on($('qd-route-sort'), 'click', function () {
+      try {
+        var nf = !qdRouteNewFirst();
+        var st = qdRouteStore();
+        if (st) st.set(QD_ROUTE_SORT_KEY, nf ? '1' : '0');
+        syncQdRouteSortBtn();
+        renderDiary();
+        toast(nf ? '新记录已排到最前' : '旧记录已排到最前');
+      } catch (eQ) {}
+    });
     on($('qd-today'), 'click', function () { openDaySheet('all'); });
     on($('qd-allp-x'), 'click', function () { $('qd-allp').classList.remove('on'); });
     on($('qd-label-ok'), 'click', saveDiaryLabel);
@@ -135006,6 +135092,25 @@ if (window.__mochiLoaded) window.__mochiLoaded.push("mobile-adapt.js");
 
   /* ---------------- 日记本（v74：单页 · 照片在上 / 搜索居中 / 成长路线在下） ---------------- */
   var diaryDay = 0;
+  /* v945（用户直派「用收藏页的排序按钮替换 ↑↓」）：成长路线排序偏好存主库，
+     与「我的收藏」页的「新在前 / 新在后」同一套交互：默认新在前，点一下切旧在前。 */
+  var QD_ROUTE_SORT_KEY = 'qd-route-sort';
+  function qdRouteStore() {
+    try { return window.xyStore ? window.xyStore('xy-home-v2') : null; } catch (e) { return null; }
+  }
+  function qdRouteNewFirst() {
+    try {
+      var st = qdRouteStore();
+      return !st || st.get(QD_ROUTE_SORT_KEY) !== '0';
+    } catch (e) { return true; }
+  }
+  function syncQdRouteSortBtn() {
+    var b = $('qd-route-sort'); if (!b) return;
+    var nf = qdRouteNewFirst();
+    b.textContent = nf ? '新在前' : '新在后';
+    b.classList.toggle('on', !nf);
+    b.title = nf ? '当前：新记录排最前，点击改为旧记录排最前' : '当前：旧记录排最前，点击改为新记录排最前';
+  }
   /* v77：日记本名字 / 底部条 / 全部照片 */
   function renderDiaryBar() {
     var name = $('qdb-name'), cnt = $('qdb-n'), plus = $('qdb-plus');
@@ -135170,6 +135275,9 @@ if (window.__mochiLoaded) window.__mochiLoaded.push("mobile-adapt.js");
       if (!groups[r.d]) { groups[r.d] = []; order.push(r.d); }
       groups[r.d].push(r);
     });
+    /* v945：排序按钮直接决定成长路线的天序，↑↓ 跳转按钮已移除 */
+    try { order.sort(); if (qdRouteNewFirst()) order.reverse(); } catch (eSort) {}
+    syncQdRouteSortBtn();
     if (!order.length) list.appendChild(mk('div', 'qd-nores', '还没有记录。'));
     order.forEach(function (d) {
       var g = mk('div', 'qd-grp');
@@ -135237,9 +135345,6 @@ if (window.__mochiLoaded) window.__mochiLoaded.push("mobile-adapt.js");
       try { g.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (e) { try { g.scrollIntoView(); } catch (e2) {} }
       g.classList.remove('flash'); void g.offsetWidth; g.classList.add('flash');
     }
-    var up = $('qd-dprev'), dn = $('qd-dnext');
-    if (up) up.disabled = false;
-    if (dn) dn.disabled = false;
   }
 
   /* v75：最早 / 最新（翻看记录时一键到头尾） */
@@ -138754,6 +138859,22 @@ try {
   tidy944(); setTimeout(tidy944, 1200); setTimeout(tidy944, 3000);
 } catch (eX) { try { console.error('[v944]', eX && eX.message); } catch (y) {} }
 })();
+</script>
+
+<style>/* v945：成长路线排序按钮（收藏页「新在前」同款），替换原 ↑↓ 圆形按钮 */
+.qd-route-hd .qd-route-sort{margin-left:auto;flex:0 0 auto;font-family:inherit;-webkit-tap-highlight-color:transparent;}
+.qd-route-hd .qd-route-sort.on{background:var(--qd-chip-a,#c58aa4);border-color:var(--qd-chip-a,#c58aa4);color:#fff;}
+[data-theme="dark"] .qd-route-hd .qd-route-sort.on{background:var(--qd-chip-b,#9a6a88);border-color:var(--qd-chip-b,#9a6a88);color:#fff;}
+</style>
+
+<style>/* v945：歌词行不再被高度裁切；非当前行不再暗到看不清（当前句高亮保持不变） */
+.np-lrc-body .np-lrc-line{overflow:visible;}
+.np-lrc-body .np-lrc-tr{overflow:visible;}
+#page-now .np-lrc-body .np-lrc-line:not(.cur):not(.sel){color:#8a8a8a;}
+[data-theme="dark"] #page-now .np-lrc-body .np-lrc-line:not(.cur):not(.sel){color:#9a9a9a;}
+</style>
+<script>/* v945：歌词全链路维修 + 成长路线排序开关 */
+if (window.__mochiLoaded) window.__mochiLoaded.push("v945.js");
 </script>
 </body>
 </html>
