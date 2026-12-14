@@ -16862,7 +16862,7 @@ html:not([data-theme="dark"]) .op-item.dragging{outline-color:rgba(0,0,0,.25)}
         <div class="op-enter-hint" id="op-enter-hint"><b>双击画面进入</b>轻点播放音乐 · 双击进入我们的世界<small>媒体每次随机搭配 · 点右上角「搭配」可自定义</small></div>
         <div class="op-ctrls">
           <div class="op-seg" id="op-mode-seg"><button data-mode="random">随机</button><button data-mode="order">顺序</button></div>
-          <div class="op-seg" id="op-pair-seg"><button data-pair="video">视频＋音乐</button><button data-pair="image">图片＋音乐</button></div>
+          <div class="op-seg" id="op-pair-seg"><button data-pair="video">视频</button><button data-pair="image">图片</button></div>
           <button class="op-act" id="op-replay">重新连接</button>
         </div>
       </div>
@@ -16874,11 +16874,14 @@ html:not([data-theme="dark"]) .op-item.dragging{outline-color:rgba(0,0,0,.25)}
       <div class="op-panel" id="op-panel" hidden>
         <div class="op-panel-hd"><button id="op-panel-close" class="op-panel-back" aria-label="返回"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button><b>开屏搭配</b><span class="op-panel-sp"></span></div>
         <div class="op-panel-scroll">
-          <div class="op-tip">一次只会搭配「视频＋音乐」或「图片＋音乐」，视频和图片不会同时出现。三个分区标题都可以长按改名，媒体名称也能长按改；每一区右上角的「排序」里可以置顶 / 置底。</div>
+          <div class="op-tip">一次只会用「视频」或「图片」作画面，视频和图片不会同时出现；下方可开 / 关搭配音乐。三个分区标题都可以长按改名，媒体名称也能长按改；每一区右上角的「排序」里可以置顶 / 置底。</div>
           <div class="op-pseg">
             <div class="op-seg op-seg-mode"><button data-mode="random">随机</button><button data-mode="order">顺序</button></div>
-            <div class="op-seg op-seg-pair"><button data-pair="video">视频＋音乐</button><button data-pair="image">图片＋音乐</button></div>
+            <div class="op-seg op-seg-pair"><button data-pair="video">视频</button><button data-pair="image">图片</button></div>
           </div>
+          <!-- v947（用户直派「可以控制开屏音乐的开关，可以单独视频、图片，不可以单独放音乐」）：
+               关＝单独视频 / 单独图片；音乐永远只能配着画面，不会单独成为开屏 -->
+          <label class="op-sw op-sw-music" id="op-music-row"><input type="checkbox" id="op-pair-music"> 搭配音乐<span class="op-sw-sub">关掉＝单独视频 / 图片；音乐不会单独播放</span></label>
           <div class="op-zones" id="op-zones"></div>
           <div class="op-next">
             <div class="op-sec-t">下一次进页面的搭配</div>
@@ -16890,7 +16893,7 @@ html:not([data-theme="dark"]) .op-item.dragging{outline-color:rgba(0,0,0,.25)}
           <div class="op-sec">
             <div class="op-sec-t">其他</div>
             <div class="op-next-tip">每次打开或刷新链接都会先显示开屏，轻点画面播放音乐、双击画面进入网站；桌面「开屏」图标可随时再次打开。</div>
-            <label class="op-sw"><input type="checkbox" id="op-vsound"> 播放视频原声（关闭时只放音乐）</label>
+            <label class="op-sw"><input type="checkbox" id="op-vsound"> 播放视频原声</label>
           </div>
         </div>
       </div>
@@ -130841,7 +130844,7 @@ if (window.__mochiLoaded) window.__mochiLoaded.push("mobile-adapt.js");
           { id: 'm-4', name: '音乐 4', src: 'media/opening-4.mp3', local: false }
         ]
       },
-      mode: 'random', pair: 'video', next: null,
+      mode: 'random', pair: 'video', next: null, musicOn: true,
       orderIdx: { video: 0, image: 0, music: 0 },
       auto: false, vsound: false
     };
@@ -130857,6 +130860,7 @@ if (window.__mochiLoaded) window.__mochiLoaded.push("mobile-adapt.js");
     if (c.next && typeof c.next === 'object') d.next = c.next;
     if (c.orderIdx) d.orderIdx = Object.assign(d.orderIdx, c.orderIdx);
     d.auto = !!c.auto; d.vsound = !!c.vsound;
+    d.musicOn = c.musicOn !== false;   /* v947：搭配音乐开关，旧数据默认开 */
     opResetDeadOnce(d);   /* v92v：升级后清一次音乐区旧失效标记 */
     return d;
   }
@@ -130889,6 +130893,7 @@ if (window.__mochiLoaded) window.__mochiLoaded.push("mobile-adapt.js");
     if (c.next && typeof c.next === 'object') d.next = c.next;
     if (c.orderIdx) d.orderIdx = Object.assign(d.orderIdx, c.orderIdx);
     d.auto = !!c.auto; d.vsound = !!c.vsound;
+    d.musicOn = c.musicOn !== false;   /* v947：搭配音乐开关，旧数据默认开 */
     opResetDeadOnce(d);   /* v92v：升级后清一次音乐区旧失效标记 */
     return d;
   }
@@ -131013,23 +131018,27 @@ if (window.__mochiLoaded) window.__mochiLoaded.push("mobile-adapt.js");
   function opChoose() {
     var vz = opEnsureAlivePair();             /* 只可能是 video 或 image */
     var vl = opAlive(cfg.list[vz]), ml = opAlive(cfg.list.music);
+    /* v947：音乐只是画面的搭配——开关关掉、或画面区全失效时不挑音乐，
+       从搭配层就杜绝「一次开屏只有音乐」 */
+    var canMusic = cfg.musicOn !== false && vl.length > 0;
     var out = null;
     if (cfg.next && cfg.next.pair === cfg.pair) {
       var nv = vl.filter(function (x) { return x.id === cfg.next.visualId; })[0];
       var nm = ml.filter(function (x) { return x.id === cfg.next.musicId; })[0];
       if (cfg.next.visualId && cfg.next.musicId && (!nv || !nm)) { cfg.next = null; }
-      else out = { visual: nv || opPickFrom(vl, vz), music: nm || opPickFrom(ml, 'music') };
+      else out = { visual: nv || opPickFrom(vl, vz), music: (canMusic ? (nm || opPickFrom(ml, 'music')) : null) };
       cfg.next = null; saveCfgSoft();         /* 预设用一次即清，避免一直锁死 */
     }
-    if (!out) out = { visual: opPickFrom(vl, vz), music: opPickFrom(ml, 'music') };
+    if (!out) out = { visual: opPickFrom(vl, vz), music: (canMusic ? opPickFrom(ml, 'music') : null) };
     saveCfgSoft();
     return out;
   }
   function opUpdateNow(n) {
     var k = $('op-now-k'), v = $('op-now-v'), m = $('op-now-m');
-    if (k) k.textContent = (cfg.pair === 'video' ? '视频' : '图片') + ' ＋ 音乐 · ' + (cfg.mode === 'random' ? '随机' : '顺序');
+    var mOn = cfg.musicOn !== false;
+    if (k) k.textContent = (cfg.pair === 'video' ? '视频' : '图片') + (mOn ? ' ＋ 音乐' : ' · 单独画面') + ' · ' + (cfg.mode === 'random' ? '随机' : '顺序');
     if (v) v.textContent = n.visual ? n.visual.name : '暂无画面素材';
-    if (m) m.textContent = n.music ? ('♪ ' + n.music.name) : '暂无音乐';
+    if (m) m.textContent = !mOn ? '音乐已关闭' : (n.music ? ('♪ ' + n.music.name) : '暂无音乐');
   }
   function opTapHint(show) { var h = $('op-tap-hint'); if (h) h.hidden = true; }  /* v63：进站即显示开屏、点任意处进入，不再提示「点一下开始播放」 */
   /* v66：视频与音乐只在「起播那一刻」同步一次，之后各自独立循环、互不干涉：
@@ -131352,6 +131361,10 @@ if (window.__mochiLoaded) window.__mochiLoaded.push("mobile-adapt.js");
   function opPlayMusic(item) {
     /* v85（用户反馈「开屏要有动画有音乐」）：恢复开屏音乐播放 */
     if ($('page-opening') && $('page-opening').classList.contains('op-config')) return;
+    /* v947：音乐只是画面的搭配——开关关掉、或画面区全失效（没有视频/图片）时都不放音乐，
+       绝不允许「单独放音乐」成为一次开屏搭配 */
+    if (cfg && cfg.musicOn === false) { try { ensureAudio(); opAudio.pause(); } catch (eG1) {} return; }
+    if (!curVisual) { try { ensureAudio(); opAudio.pause(); } catch (eG2) {} return; }
     ensureAudio();
     if (!item) { try { opAudio.pause(); } catch (e) {} return; }
     opEnsureSrc(item).then(function (src) {
@@ -131495,6 +131508,9 @@ if (window.__mochiLoaded) window.__mochiLoaded.push("mobile-adapt.js");
   function opSyncSegs() {
     document.querySelectorAll('#op-mode-seg button, .op-seg-mode button').forEach(function (b) { b.classList.toggle('on', b.dataset.mode === cfg.mode); });
     document.querySelectorAll('#op-pair-seg button, .op-seg-pair button').forEach(function (b) { b.classList.toggle('on', b.dataset.pair === cfg.pair); });
+    var mm = $('op-pair-music'); if (mm) mm.checked = cfg.musicOn !== false;   /* v947 */
+    var mrow = $('op-music-row'); if (mrow) mrow.classList.toggle('off', cfg.musicOn === false);
+    var msel = $('op-next-music'); if (msel) msel.disabled = cfg.musicOn === false;
   }
   function opBindRename(el, getCur, onSave) {
     var tm = null, fired = false;
@@ -132053,9 +132069,16 @@ if (window.__mochiLoaded) window.__mochiLoaded.push("mobile-adapt.js");
         saveCfg(); opEnter();
       });
     });
+    var pm = $('op-pair-music');
+    if (pm) pm.addEventListener('change', function () {
+      cfg.musicOn = !!pm.checked;
+      saveCfg(); opSyncSegs(); opReplayMedia();
+      toast(cfg.musicOn ? '已开启搭配音乐' : '已关闭搭配音乐 · 现在只放视频 / 图片');
+    });
     var ns = $('op-next-save');
     if (ns) ns.addEventListener('click', function () {
       var v = $('op-next-visual').value, m = $('op-next-music').value;
+      if (cfg.musicOn === false) m = '';   /* v947：关音乐时预设不带音乐，避免单独音乐预设 */
       cfg.next = (!v && !m) ? null : { pair: cfg.pair, visualId: v, musicId: m };
       saveCfg(); opRenderPanel(); toast(cfg.next ? '已保存，下一次进页面生效' : '已清除预设');
     });
@@ -134935,7 +134958,7 @@ if (window.__mochiLoaded) window.__mochiLoaded.push("mobile-adapt.js");
     hd.appendChild(add);
     cell.appendChild(hd);
     /* v946：格子上也加上「连接 · 和他有关的东西」这类话（与编辑弹窗同款文案） */
-    cell.appendChild(mk('div', 'qd-cell-sub', z.n + ' · ' + z.sub));
+    cell.appendChild(mk('div', 'qd-cell-sub', '· ' + z.sub));
 
     var body = mk('div', 'qd-body');
     var recs = S.recs.filter(function (r) { return r.d === today && r.z === z.k; })
@@ -135045,7 +135068,7 @@ if (window.__mochiLoaded) window.__mochiLoaded.push("mobile-adapt.js");
     if (chip) chip.textContent = z.num || '';
     /* v946（用户直派「四象限方格截图3的这些话要替换到编辑这一笔里」）：
        标题换成与「今天的全部记录」分组标题同款：格名 · 副标题 */
-    $('qd-edit-title').textContent = z.n + ' · ' + z.sub;
+    $('qd-edit-title').textContent = '· ' + z.sub;
     /* v80（用户直派「日记本只能编辑一次」）：每次打开编辑都换一支全新的输入框，
        手机上输入框被全局输入增强/输入法残影接管过一次后，第二次编辑会打不进字、
        表现为「只能编辑一次」。换新节点可彻底绕开，编辑次数不再受限。 */
@@ -138983,10 +139006,8 @@ if (window.__mochiLoaded) window.__mochiLoaded.push("v945.js");
 [data-theme="dark"] #page-fav .msg.mz-sense-msg .msg-bubble.msg-bubble{border-color:#000000 !important}
 .msg.mz-sense-msg .mz-sense{border-color:#ffffff !important;box-shadow:none !important}
 [data-theme="dark"] .msg.mz-sense-msg .mz-sense{border-color:#000000 !important}
-/* 2) 四象限大格子横向放宽：左右留白缩小、整体变矮变宽，给副标题腾位置 */
-.qd-grid{padding:0 8px !important;max-width:min(96vw,560px) !important;
-  height:min(46vh,400px) !important;max-height:min(46vh,400px) !important;gap:8px !important}
-.qd-cell{padding:9px 11px 30px !important}
+/* 2) v947：格子尺寸改回原版（v74 padding 0 30px / max-width 420px、v75 58vh 500px），
+      只保留副标题这一行；不再覆盖 .qd-grid / .qd-cell 尺寸 */
 .qd-cell-sub{flex:none;font-size:10px;line-height:1.4;letter-spacing:.2px;
   color:var(--qd-muted,#9c8b93);opacity:.95;margin:3px 2px 0;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -139022,6 +139043,45 @@ if (window.__mochiLoaded) window.__mochiLoaded.push("v945.js");
     }
   }catch(e){}
   if(window.__mochiLoaded) window.__mochiLoaded.push("v946.js");
+})();
+</script>
+
+<style>/* v947：感知卡＝直角实心方块，彻底脱离自定义气泡 CSS / 搭配音乐开关样式 */
+/* 1) 外层气泡：直角、不透明实色、无任何气泡尾巴/光晕/滤镜；自定义气泡 CSS 不再跟到感知卡上 */
+#page-chat .msg.mz-sense-msg .msg-bubble.msg-bubble,
+#page-fav .msg.mz-sense-msg .msg-bubble.msg-bubble{
+  border-radius:0 !important;background:#ffffff !important;border:1px solid #ffffff !important;
+  box-shadow:none !important;outline:none !important;opacity:1 !important;
+  filter:none !important;-webkit-backdrop-filter:none !important;backdrop-filter:none !important;
+  padding:0 !important;overflow:visible !important;
+  -webkit-mask-image:none !important;mask-image:none !important;transform:none !important}
+[data-theme="dark"] #page-chat .msg.mz-sense-msg .msg-bubble.msg-bubble,
+[data-theme="dark"] #page-fav .msg.mz-sense-msg .msg-bubble.msg-bubble{
+  background:#171719 !important;border-color:#000000 !important}
+#page-chat .msg.mz-sense-msg .msg-bubble.msg-bubble::before,
+#page-chat .msg.mz-sense-msg .msg-bubble.msg-bubble::after,
+#page-fav .msg.mz-sense-msg .msg-bubble.msg-bubble::before,
+#page-fav .msg.mz-sense-msg .msg-bubble.msg-bubble::after{
+  content:none !important;display:none !important}
+/* 2) 内卡同步：直角实心，边框浅色白 / 深色黑，去掉阴影与圆角 */
+.msg.mz-sense-msg .mz-sense{
+  border-radius:0 !important;border:1px solid #ffffff !important;background:#ffffff !important;
+  box-shadow:none !important;opacity:1 !important;overflow:hidden}
+[data-theme="dark"] .msg.mz-sense-msg .mz-sense{background:#171719 !important;border-color:#000000 !important}
+.msg.mz-sense-msg .mz-sense-you{border-radius:0 !important}
+/* 3) 搭配面板里的音乐开关 */
+.op-sw-music{justify-content:center;gap:8px;margin:-6px 0 14px;padding:9px 12px;
+  border:1px solid rgba(255,255,255,.16);border-radius:10px;background:rgba(255,255,255,.05);
+  cursor:pointer;font-size:11.5px;color:#e9e9ee}
+html:not([data-theme="dark"]) .op-sw-music{background:rgba(0,0,0,.035);border-color:rgba(0,0,0,.1);color:#444}
+.op-sw-music .op-sw-sub{font-size:10px;opacity:.66;font-weight:400}
+.op-sw-music.off{opacity:.72}
+.op-sw-music input{flex:none}
+#op-next-music:disabled{opacity:.42}
+</style>
+<script>/* v947：加载标记 */
+(function(){
+  if(window.__mochiLoaded) window.__mochiLoaded.push("v947.js");
 })();
 </script>
 </body>
