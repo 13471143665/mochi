@@ -139111,24 +139111,7 @@ html:not([data-theme="dark"]) .op-sw-music{background:rgba(0,0,0,.035);border-co
 <script>/* v948：返回四象限图标位置跟随进入日记本图标，做到完全重合 */
 (function(){
   if(window.__mochiLoaded) window.__mochiLoaded.push("v948.js");
-  function sync(){
-    try{
-      var a=document.getElementById('qd-diary-bar');
-      var b=document.getElementById('qd-quad-bar');
-      if(!a||!b) return;
-      var r=a.getBoundingClientRect();
-      /* 四象限页未显示时 rect 全为 0，保留 CSS 兜底，不写脏坐标 */
-      if(!r.width||!r.height) return;
-      b.style.position='absolute';
-      b.style.left=Math.round(r.left)+'px';
-      b.style.top=Math.round(r.top)+'px';
-      b.style.width=Math.round(r.width)+'px';
-      b.style.height=Math.round(r.height)+'px';
-      b.style.right='auto';
-      b.style.bottom='auto';
-      b.style.margin='0';
-    }catch(e){}
-  }
+  function sync(){ /* v949：两处坐标统一交给 CSS（都落在截图里四象限条的贴底位置），不再跟随 */ }
   window.__mochiSyncQuadBar948=sync;
   /* 打开 / 关闭日记本、窗口变化、定时巡检都同步一次 */
   function hook(){
@@ -139150,6 +139133,48 @@ html:not([data-theme="dark"]) .op-sw-music{background:rgba(0,0,0,.035);border-co
   try{
     var mo2=new MutationObserver(function(){ hook(); });
     mo2.observe(document.body,{childList:true,subtree:false});
+  }catch(e){}
+})();
+</script>
+
+<style id="v949-css">/* v949：两个图标都放到截图里「四象限」条的位置，完全重合 */
+/* v947 实测（手机高视口）：日记本页返回条 bottom 18px、图标中心距底 43px，即截图位置；
+   四象限页日记本条因 .qd-grid 高度被 58vh 限住，停在上方约 128px。
+   这里把日记本条也固定到同一坐标，两个图标即可在截图位置重合。 */
+#qd-page #qd-diary-bar{
+  position:absolute;left:16px;right:16px;
+  bottom:calc(env(safe-area-inset-bottom,0px) + 18px);
+  margin:0;height:50px;max-width:none;align-self:auto;z-index:6;
+}
+/* 条脱离 flex 流后会少占 62px（50 高 + 12 下边距），.qd-grid 会被撑高、格子变 138px；
+   给容器补等量 padding-bottom，让格子保持 v947 回滚后的原版尺寸 175x135。
+   absolute 定位相对 padding box，padding 变化不改变条的坐标。 */
+#qd-page .qd-wrap{padding-bottom:calc(env(safe-area-inset-bottom,0px) + 68px)}
+/* 返回条维持 v948 的贴底定位（同 bottom 18px）；v948 脚本已停用，不会再写行内坐标 */
+#qd-diary #qd-quad-bar{left:16px;right:16px;margin:0;height:50px}
+</style>
+<script>/* v949：清理 v948 可能残留的行内坐标 + 加载标记 */
+(function(){
+  if(window.__mochiLoaded) window.__mochiLoaded.push("v949.js");
+  function clean(){
+    try{
+      var b=document.getElementById('qd-quad-bar');
+      if(!b) return;
+      ['position','left','top','width','height','right','bottom','margin','max-width','align-self','z-index']
+        .forEach(function(p){ b.style.removeProperty(p); });
+    }catch(e){}
+  }
+  window.__mochiClean949=clean;
+  window.addEventListener('load',function(){ clean(); setTimeout(clean,700); setTimeout(clean,1900); });
+  window.addEventListener('resize',clean);
+  setInterval(clean,600);
+  if(document.readyState!=='loading') clean();
+  try{
+    var mo=new MutationObserver(function(){ clean(); });
+    mo.observe(document.body,{childList:true,subtree:false});
+    var d=document.getElementById('qd-diary');
+    if(d){ var mo2=new MutationObserver(function(){ clean(); });
+           mo2.observe(d,{attributes:true,attributeFilter:['class']}); }
   }catch(e){}
 })();
 </script>
