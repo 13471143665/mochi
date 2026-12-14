@@ -16221,6 +16221,7 @@ html:not([data-theme="dark"]) .op-item.dragging{outline-color:rgba(0,0,0,.25)}
           <div class="np-ta-chips" id="npTaChips">
             <button data-ta="off">关</button><button data-ta="low">少</button><button data-ta="mid" class="on">适中</button><button data-ta="high">勤</button>
           </div>
+          <div class="np-ta-count" id="npTaCount"><span>每首歌可摘</span><button type="button" data-tan="1" class="on">1 条</button><button type="button" data-tan="3">3 条</button><button type="button" data-tan="9">9 条</button></div>
           <div class="np-modal-note" id="npTaNote">现在：每次听歌约 25% 会摘一句</div>
           <div class="np-modal-btns">
             <button class="np-mb-pri" data-tact="now">现在摘一句</button>
@@ -16503,6 +16504,7 @@ html:not([data-theme="dark"]) .op-item.dragging{outline-color:rgba(0,0,0,.25)}
           <svg viewBox="0 0 24 24" fill="none" stroke="#111111" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
         </span>
         <span class="ch-name">信箱</span>
+        <button class="mail-readall" id="mail-readall" type="button">一键已读</button>
       </div>
       <div class="fav-tabs">
         <button class="fav-tab sel" data-mtab="in">收到的信</button>
@@ -64531,9 +64533,10 @@ var parts = String(line || '').split(/\r?\n/).map(function (x) {
 return String(x || '').replace(/[ \t]+/g, ' ').trim();
 }).filter(function (x) { return !!x; });
 if (!parts.length) return false;
-parts = parts.map(function (x) { return x.length > 52 ? x.slice(0, 52) : x; });
+/* v946（用户直派「歌词译文的摘取后存入字卡疑似不能存一整句的长条」）：
+   去掉 52 字 / 120 字双重截断，原文 + 译文整句完整落卡；只挡极端超长脏数据 */
 var w = parts.join('\n');
-if (w.length > 120) w = w.slice(0, 120);
+if (w.length > 1000) w = w.slice(0, 1000);
 var arr = lyricList();
 if (arr.indexOf(w) >= 0) return false;
 arr.push(w);
@@ -78283,24 +78286,69 @@ var TA_P = { off: 0, low: 10, mid: 25, high: 55 };
 var TA_TXT = { off: '关闭，TA 不会自己摘句', low: '每次听歌约 10% 会摘一句', mid: '每次听歌约 25% 会摘一句', high: '每次听歌约 55% 会摘一句' };
 var taMode = 'mid';
 var taLast = 0;
+/* v946（用户直派「他每首歌曲可以摘取的条数开关，分 1 / 3 / 9 条」）：档位 + 每首歌额度账 */
+var TA_N = { 1: 1, 3: 3, 9: 9 };
+var taCount = 1;
+var TA_PICKED_KEY = 'yz-lrc-ta-picked';
+function taQuota() { return TA_N[taCount] || 1; }
+function taPickedMap() {
+  try {
+    var st = window.activeStore && window.activeStore();
+    var o = JSON.parse((st && st.get && st.get(TA_PICKED_KEY)) || '{}');
+    return (o && typeof o === 'object') ? o : {};
+  } catch (e) { return {}; }
+}
+function taPickedOf(m) { try { return Number(taPickedMap()[String(m.id)] || 0) || 0; } catch (e) { return 0; } }
+function taPickedMark(m, n) {
+  try {
+    var st = window.activeStore && window.activeStore();
+    if (!st || !st.set) return;
+    /* 只留当前这一首的额度账：切歌自动从 0 重新计，不串歌 */
+    var o = {}; o[String(m.id)] = n;
+    st.set(TA_PICKED_KEY, JSON.stringify(o));
+  } catch (e) {}
+}
+function taCountSave() {
+  try {
+    var st = window.activeStore && window.activeStore();
+    if (st && st.set) st.set('yz-lrc-ta', JSON.stringify({ mode: taMode, count: taCount }));
+  } catch (e) {}
+}
+function taCountLoad() {
+  try {
+    var st = window.activeStore && window.activeStore();
+    var o = JSON.parse((st && st.get && st.get('yz-lrc-ta')) || 'null');
+    if (o && TA_N[o.count] != null) taCount = Number(o.count);
+  } catch (e) {}
+}
 function taLoad() {
   try {
     var st = window.activeStore && window.activeStore();
     var o = JSON.parse((st && st.get && st.get('yz-lrc-ta')) || 'null');
     if (o && TA_P[o.mode] != null) taMode = o.mode;
+    if (o && TA_N[o.count] != null) taCount = Number(o.count);
   } catch (e) {}
 }
 function taSave() {
-  try { var st = window.activeStore && window.activeStore(); if (st && st.set) st.set('yz-lrc-ta', JSON.stringify({ mode: taMode })); } catch (e) {}
+  try { var st = window.activeStore && window.activeStore(); if (st && st.set) st.set('yz-lrc-ta', JSON.stringify({ mode: taMode, count: taCount })); } catch (e) {}
 }
-function taPick() {
+function taPick(exclude) {
   if (!ly.lines.length) return -1;
-  var i = Math.floor(Math.random() * ly.lines.length);
+  var ban = {};
+  /* v946：不摘「现在的歌词」——正在高亮的那句先排除，保证每次都是他随机挑的一句 */
+  if (ly.idx >= 0) ban[ly.idx] = 1;
+  if (exclude) { for (var b in exclude) if (exclude[b]) ban[b] = 1; }
+  var pool = [];
   for (var k = 0; k < ly.lines.length; k++) {
-    var j = (i + k) % ly.lines.length;
-    if ((ly.lines[j].txt || '').trim()) return j;
+    if (!ban[k] && String(ly.lines[k].txt || '').trim()) pool.push(k);
   }
-  return -1;
+  if (!pool.length) {
+    for (var k2 = 0; k2 < ly.lines.length; k2++) {
+      if ((!exclude || !exclude[k2]) && String(ly.lines[k2].txt || '').trim()) pool.push(k2);
+    }
+  }
+  if (!pool.length) return -1;
+  return pool[Math.floor(Math.random() * pool.length)];
 }
 function taSayOne(silent) {
   var cur = P.current();
@@ -78327,13 +78375,17 @@ function taSayOne(silent) {
 }
 function taChance() {
   if (taMode === 'off') return;
-  if (Date.now() - taLast < 5 * 60000) return;
   if (!P.playing()) return;
   var cur = P.current();
   if (!cur || ly.id !== cur.id || !ly.lines.length) return;
+  /* v946（用户直派「他关闭歌词后会被迫再次打开」）：歌词页关着就不自动摘句，
+     任何自动摘句路径都不去动歌词页的开关状态，也不把用户从封面拉回歌词页 */
+  if (!isLyricOpen()) return;
+  if (taPickedOf(cur) >= taQuota()) return;
+  if (Date.now() - taLast < 5 * 60000) return;
   taLast = Date.now();
   if (Math.random() * 100 >= (TA_P[taMode] || 0)) return;
-  taSayOne(true);
+  if (taSayOne(true)) taPickedMark(cur, taPickedOf(cur) + 1);
 }
 /* v53：TA 听歌时随机把一句歌词摘进「专属字卡 → 歌词摘取」。
    每首歌只掷一次骰子（ly.cardSong 记当前歌），没掷中就整首不摘，不强制每首歌都留一句；
@@ -78341,18 +78393,24 @@ function taChance() {
 var LYRIC_CARD_P = 40;
 function lyricCardChance() {
   try {
+    if (taMode === 'off') return;     /* v946：关＝自动摘句与字卡摘取一起停 */
     if (!P.playing()) return;
     var cur = P.current();
     if (!cur) return;
     if (ly.id !== cur.id || !ly.lines.length) return;
-    if (cur.__lyCardRolled) return;   /* 同一首只掷一次，反复打开歌词页不会重复薅卡 */
-    cur.__lyCardRolled = 1;
+    var quota = taQuota();
+    if ((cur.__lyCardPicked || 0) >= quota) return;   /* 同一首只掷一次骰子 */
     if (Math.random() * 100 >= LYRIC_CARD_P) return;
-    var i = taPick();
-    if (i < 0) return;
-    var line = lineOut(i);
-    if (!line.trim()) return;
-    if (window.__ccLyricPick) window.__ccLyricPick(line, cur.name);
+    if (typeof window.__ccLyricPick !== 'function') return;
+    var ban = {}, added = 0;
+    for (var t = 0; t < quota * 4 && added < quota; t++) {
+      var i = taPick(ban);
+      if (i < 0) break;
+      ban[i] = 1;
+      var line = lineOut(i);
+      if (line.trim() && window.__ccLyricPick(line, cur.name)) added++;
+    }
+    cur.__lyCardPicked = quota;
   } catch (e) {}
 }
 function openTaPop() {
@@ -78360,7 +78418,11 @@ function openTaPop() {
   if (chips) Array.prototype.forEach.call(chips.querySelectorAll('button'), function (b) {
     b.classList.toggle('on', b.getAttribute('data-ta') === taMode);
   });
-  if ($('npTaNote')) $('npTaNote').textContent = '现在：' + (TA_TXT[taMode] || '');
+  var nc = $('npTaCount');
+  if (nc) Array.prototype.forEach.call(nc.querySelectorAll('button'), function (b) {
+    b.classList.toggle('on', Number(b.getAttribute('data-tan')) === Number(taCount));
+  });
+  if ($('npTaNote')) $('npTaNote').textContent = '现在：' + (TA_TXT[taMode] || '') + ' · 每首最多 ' + taQuota() + ' 句';
   if ($('npTaPop')) $('npTaPop').hidden = false;
 }
 function closeTaPop() { if ($('npTaPop')) $('npTaPop').hidden = true; }
@@ -78550,11 +78612,19 @@ function bind() {
   if (tp && !tp.__npBound) {
     tp.__npBound = 1;
     tp.addEventListener('click', function (e) {
+      var n = e.target.closest('[data-tan]');
+      if (n) {
+        taCount = Number(n.getAttribute('data-tan')) || 1;
+        taCountSave();
+        Array.prototype.forEach.call($('npTaCount').querySelectorAll('button'), function (x) { x.classList.toggle('on', x === n); });
+        if ($('npTaNote')) $('npTaNote').textContent = '现在：' + (TA_TXT[taMode] || '') + ' · 每首最多 ' + taQuota() + ' 句';
+        return;
+      }
       var c = e.target.closest('[data-ta]');
       if (c) {
         taMode = c.getAttribute('data-ta'); taSave();
         Array.prototype.forEach.call($('npTaChips').querySelectorAll('button'), function (x) { x.classList.toggle('on', x.getAttribute('data-ta') === taMode); });
-        if ($('npTaNote')) $('npTaNote').textContent = '现在：' + (TA_TXT[taMode] || '');
+        if ($('npTaNote')) $('npTaNote').textContent = '现在：' + (TA_TXT[taMode] || '') + ' · 每首最多 ' + taQuota() + ' 句';
         return;
       }
       var b = e.target.closest('[data-tact]');
@@ -96524,6 +96594,22 @@ render();
 updateBadge();
 }
 window.openMailPage = openMailPage;
+/* v946（用户直派「信箱出一键已读的功能和按钮在右上角」）：把所有未读来信一次性标已读 */
+window.mailMarkAllRead = function () {
+  try {
+    const list = load();
+    let n = 0;
+    list.forEach(function (l) {
+      if (l && l.type === 'received' && !l.read && !l.myReply) { l.read = true; n++; }
+    });
+    if (!n) { toast('没有未读来信'); return 0; }
+    save(list);
+    render();
+    updateBadge();
+    toast('已把 ' + n + ' 封来信标为已读');
+    return n;
+  } catch (e) { return 0; }
+};
 function escHtml(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
 function renderBody(content, fit) {
 const s = mailCleanDisplay(String(content || ''));
@@ -134848,6 +134934,8 @@ if (window.__mochiLoaded) window.__mochiLoaded.push("mobile-adapt.js");
     on(add, 'click', function (e) { touchStop(e); openEdit(z.k, null); });
     hd.appendChild(add);
     cell.appendChild(hd);
+    /* v946：格子上也加上「连接 · 和他有关的东西」这类话（与编辑弹窗同款文案） */
+    cell.appendChild(mk('div', 'qd-cell-sub', z.n + ' · ' + z.sub));
 
     var body = mk('div', 'qd-body');
     var recs = S.recs.filter(function (r) { return r.d === today && r.z === z.k; })
@@ -134954,8 +135042,10 @@ if (window.__mochiLoaded) window.__mochiLoaded.push("mobile-adapt.js");
     var rec = null;
     if (id) { for (var i = 0; i < S.recs.length; i++) if (S.recs[i].id === id) rec = S.recs[i]; }
     var chip = $('qd-edit-chip');
-    if (chip) chip.textContent = z.n;
-    $('qd-edit-title').textContent = id ? '编辑这一笔' : '记一笔';
+    if (chip) chip.textContent = z.num || '';
+    /* v946（用户直派「四象限方格截图3的这些话要替换到编辑这一笔里」）：
+       标题换成与「今天的全部记录」分组标题同款：格名 · 副标题 */
+    $('qd-edit-title').textContent = z.n + ' · ' + z.sub;
     /* v80（用户直派「日记本只能编辑一次」）：每次打开编辑都换一支全新的输入框，
        手机上输入框被全局输入增强/输入法残影接管过一次后，第二次编辑会打不进字、
        表现为「只能编辑一次」。换新节点可彻底绕开，编辑次数不再受限。 */
@@ -135033,11 +135123,13 @@ if (window.__mochiLoaded) window.__mochiLoaded.push("mobile-adapt.js");
   }
 
   /* ---------------- 当天全部 ---------------- */
-  function openDaySheet(zone) {
+  function openDaySheet(zone, day) {
     ensureDom();
-    var today = dkey(new Date());
+    var today = day || dkey(new Date());
+    var isToday = today === dkey(new Date());
     $('qd-day').setAttribute('data-z', zone && zone !== 'all' ? zone : 'exp');
-    $('qd-day-title').textContent = '今天的全部记录';
+    $('qd-day').setAttribute('data-day', today);
+    $('qd-day-title').textContent = isToday ? '今天的全部记录' : (today + ' 的全部记录');
     var list = $('qd-day-list'); list.innerHTML = '';
     var any = false;
     ZONES.forEach(function (z) {
@@ -135086,7 +135178,9 @@ if (window.__mochiLoaded) window.__mochiLoaded.push("mobile-adapt.js");
         }
       });
     });
-    if (!any) list.appendChild(mk('div', 'qd-nores', '今天还没有记录。'));
+    if (!any) list.appendChild(mk('div', 'qd-nores', isToday ? '今天还没有记录。' : '这一天还没有记录。'));
+    var addBtn = $('qd-day-add');
+    if (addBtn) addBtn.hidden = !isToday;   /* 历史日期只读查看，不记新的一笔 */
     $('qd-day').classList.add('on');
   }
 
@@ -135282,9 +135376,12 @@ if (window.__mochiLoaded) window.__mochiLoaded.push("mobile-adapt.js");
     order.forEach(function (d) {
       var g = mk('div', 'qd-grp');
       g.setAttribute('data-day', d);
-      var gh = mk('div', 'qd-grp-h');
+      var gh = mk('div', 'qd-grp-h qd-day-link');
       gh.appendChild(mk('span', '', d));
       gh.appendChild(mk('small', '', groups[d].length + ' 条'));
+      gh.setAttribute('title', '查看这一天的全部记录');
+      /* v946（用户直派「在日记本里点击成长路线的日期可以查看当天的全部记录」） */
+      (function (day) { on(gh, 'click', function (e) { touchStop(e); openDaySheet('all', day); }); })(d);
       g.appendChild(gh);
       var box = mk('div', 'qd-dcells');
       ZONES.forEach(function (z) {
@@ -138875,6 +138972,57 @@ try {
 </style>
 <script>/* v945：歌词全链路维修 + 成长路线排序开关 */
 if (window.__mochiLoaded) window.__mochiLoaded.push("v945.js");
+</script>
+
+<style>/* v946：感知卡描边随深浅模式 / 四象限横向格 / 档位按钮 / 一键已读 */
+/* 1) 感知卡四周的绿边：浅色白、深色黑；压过自定义气泡 CSS 带来的绿色描边与光晕 */
+#page-chat .msg.mz-sense-msg .msg-bubble.msg-bubble,
+#page-fav .msg.mz-sense-msg .msg-bubble.msg-bubble{
+  border:1px solid #ffffff !important;outline:none !important;box-shadow:none !important;background:transparent !important}
+[data-theme="dark"] #page-chat .msg.mz-sense-msg .msg-bubble.msg-bubble,
+[data-theme="dark"] #page-fav .msg.mz-sense-msg .msg-bubble.msg-bubble{border-color:#000000 !important}
+.msg.mz-sense-msg .mz-sense{border-color:#ffffff !important;box-shadow:none !important}
+[data-theme="dark"] .msg.mz-sense-msg .mz-sense{border-color:#000000 !important}
+/* 2) 四象限大格子横向放宽：左右留白缩小、整体变矮变宽，给副标题腾位置 */
+.qd-grid{padding:0 8px !important;max-width:min(96vw,560px) !important;
+  height:min(46vh,400px) !important;max-height:min(46vh,400px) !important;gap:8px !important}
+.qd-cell{padding:9px 11px 30px !important}
+.qd-cell-sub{flex:none;font-size:10px;line-height:1.4;letter-spacing:.2px;
+  color:var(--qd-muted,#9c8b93);opacity:.95;margin:3px 2px 0;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+[data-theme="dark"] .qd-cell-sub{color:#c9b8c1}
+/* 3) 成长路线日期行 */
+#qd-list .qd-grp-h.qd-day-link{cursor:pointer;align-items:baseline}
+#qd-list .qd-grp-h.qd-day-link:active{opacity:.6}
+.qd-grp-h.qd-day-link::after{content:'全部记录 ›';margin-left:auto;font-size:9px;font-weight:400;letter-spacing:0;opacity:.7}
+/* 4) TA 也摘一句：每首歌 1/3/9 条档位 */
+.np-ta-count{display:flex;align-items:center;justify-content:center;gap:6px;margin:10px 0 2px;flex-wrap:wrap}
+.np-ta-count>span{font-size:11px;color:var(--muted,#888);margin-right:2px}
+.np-ta-count button{font-family:inherit;font-size:11.5px;padding:5px 11px;border-radius:99px;
+  border:1px solid rgba(150,150,150,.35);background:transparent;color:var(--ink,#333);cursor:pointer}
+.np-ta-count button.on{background:#f0f0f0;border-color:#f0f0f0;color:#111;font-weight:700}
+[data-theme="dark"] .np-ta-count button.on{background:#f0f0f0;color:#111;border-color:#f0f0f0}
+/* 5) 信箱右上角一键已读 */
+.mail-readall{flex:none;margin-left:auto;font-family:inherit;font-size:12px;font-weight:600;
+  padding:6px 12px;border-radius:99px;border:1px solid rgba(150,110,125,.42);
+  background:rgba(255,255,255,.82);color:#8d5f6f;cursor:pointer;white-space:nowrap}
+.mail-readall:active{transform:scale(.96)}
+[data-theme="dark"] .mail-readall{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.28);color:#e6cdd8}
+</style>
+<script>/* v946：一键已读绑定 + 加载标记 */
+(function(){
+  try{
+    var b=document.getElementById('mail-readall');
+    if(b && !b.__v946){
+      b.__v946=1;
+      b.addEventListener('click',function(e){
+        try{ e.stopPropagation(); }catch(x){}
+        if(window.mailMarkAllRead) window.mailMarkAllRead();
+      });
+    }
+  }catch(e){}
+  if(window.__mochiLoaded) window.__mochiLoaded.push("v946.js");
+})();
 </script>
 </body>
 </html>
