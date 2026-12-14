@@ -136612,7 +136612,11 @@ if (window.__mochiLoaded) window.__mochiLoaded.push("mobile-adapt.js");
       '<span class="qdb-name" id="qd-quad-name">四象限</span>' +
       '<span class="qdb-n"></span>' +
       '<span class="qdb-arrow" aria-hidden="true">→</span>';
-    dwrap.appendChild(bar);
+    /* v948（用户直派「返回四象限的图标位置跟进入日记本的图标位置重合」）：
+       原先挂在 .qd-dwrap 里，矮视口 / 内容多时会被挤出屏幕且随内容滚动；
+       改挂 #qd-diary（fixed 定位、不滚动），由尾部 CSS 绝对定位到与
+       四象限页 #qd-diary-bar 完全相同的视口坐标，两个图标即可重合。 */
+    document.getElementById('qd-diary').appendChild(bar);
     paintQuadBar();
 
     var lp = 0, fired = false, sx = 0, sy = 0;
@@ -139082,6 +139086,71 @@ html:not([data-theme="dark"]) .op-sw-music{background:rgba(0,0,0,.035);border-co
 <script>/* v947：加载标记 */
 (function(){
   if(window.__mochiLoaded) window.__mochiLoaded.push("v947.js");
+})();
+</script>
+
+<style>/* v948：返回四象限的图标与进入日记本的图标位置重合 */
+/* 返回条脱离 .qd-dwrap（它会滚动 / 会把条挤出屏幕），直接绝对定位到 #qd-diary。
+   精确坐标由尾部 v948 脚本读取 #qd-diary-bar 的实时 rect 同步过来；
+   这里的 bottom/left/right 只是脚本尚未执行时的兜底（四象限页贴底时即正确）。 */
+#qd-diary #qd-quad-bar{
+  position:absolute;left:16px;right:16px;
+  bottom:calc(env(safe-area-inset-bottom,0px) + 18px);
+  margin:0;height:50px;z-index:6;align-self:auto;
+  max-width:none;
+}
+/* 内容区补底部留白：成长路线滚到底时最后几条不会被返回条压住 */
+#qd-diary .qd-dbody{padding-bottom:calc(env(safe-area-inset-bottom,0px) + 68px)}
+#qd-diary .qd-list{padding-bottom:8px}
+/* 浏览器小窗（矮视口）时 .qd-dwrap 自身可滚，留白改由它承担 */
+@media (max-height:640px), (max-width:352px){
+  #qd-diary .qd-dwrap{padding-bottom:calc(env(safe-area-inset-bottom,0px) + 74px)}
+  #qd-diary .qd-dbody{padding-bottom:8px}
+}
+</style>
+<script>/* v948：返回四象限图标位置跟随进入日记本图标，做到完全重合 */
+(function(){
+  if(window.__mochiLoaded) window.__mochiLoaded.push("v948.js");
+  function sync(){
+    try{
+      var a=document.getElementById('qd-diary-bar');
+      var b=document.getElementById('qd-quad-bar');
+      if(!a||!b) return;
+      var r=a.getBoundingClientRect();
+      /* 四象限页未显示时 rect 全为 0，保留 CSS 兜底，不写脏坐标 */
+      if(!r.width||!r.height) return;
+      b.style.position='absolute';
+      b.style.left=Math.round(r.left)+'px';
+      b.style.top=Math.round(r.top)+'px';
+      b.style.width=Math.round(r.width)+'px';
+      b.style.height=Math.round(r.height)+'px';
+      b.style.right='auto';
+      b.style.bottom='auto';
+      b.style.margin='0';
+    }catch(e){}
+  }
+  window.__mochiSyncQuadBar948=sync;
+  /* 打开 / 关闭日记本、窗口变化、定时巡检都同步一次 */
+  function hook(){
+    var d=document.getElementById('qd-diary');
+    if(d&&!d.__v948){
+      d.__v948=1;
+      try{
+        var mo=new MutationObserver(function(){ sync(); setTimeout(sync,60); });
+        mo.observe(d,{attributes:true,attributeFilter:['class']});
+      }catch(e){}
+    }
+    sync();
+  }
+  window.addEventListener('load',function(){ hook(); setTimeout(hook,700); setTimeout(hook,1900); });
+  window.addEventListener('resize',sync);
+  window.addEventListener('orientationchange',function(){ setTimeout(sync,260); });
+  setInterval(function(){ hook(); },600);
+  if(document.readyState!=='loading') hook();
+  try{
+    var mo2=new MutationObserver(function(){ hook(); });
+    mo2.observe(document.body,{childList:true,subtree:false});
+  }catch(e){}
 })();
 </script>
 </body>
