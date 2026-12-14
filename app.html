@@ -75130,6 +75130,7 @@ const el = audio; // #795：本条链路的所有异步回调只认这个元素�
 el.preload = 'auto';
 setupHandlers(m);
 if (callHoldPending) { try { syncPlayIcons(false); } catch (e) {} return; }
+if (pauseLock || taPauseActive) { try { syncPlayIcons(false); } catch (e) {} return; } // v950：暂停锁/TA 暂停期间不得起播
 wantPlay = true; // v3.10.x：用户点播/切歌＝意图播放（外部打断时自动续播的依据）
 const p = el.play();
 if (p && p.catch) {
@@ -75179,15 +75180,20 @@ updateMediaSession(true);
 let autoResumeArmed = false;
 function armAutoResume() {
 if (autoResumeArmed) return;
+if (autoPlayBlocked()) return; // v950：已暂停/TA暂停/通话中不得武装手势补播
 autoResumeArmed = true;
-const retry = function () {
+const retry = function (e) {
+/* v950：点在播放/暂停控件上时，本次手势是明确的播放意图表达，绝不自动补播，
+   否则用户点「暂停」会被 pointerdown 捕获抢先重开（最常见复现路径）。 */
+try { if (e && e.target && e.target.closest && e.target.closest('#sm-play,#sm-f-play,#sm-f-mini-play,#mw-play,[data-mtoggle]')) return; } catch (e950) {}
 disarmAutoResume();
 if (!currentId) return;
+if (autoPlayBlocked()) return; // v950：暂停锁生效时不补播
 if (httpsRetrying || demoFallbackBusy) return;
 const m = findTrack(currentId);
 if (!m) return;
 if (m.source === 'local' || (!m.url && m.source !== 'url')) {
-try { playTrack(currentId); } catch (e) {}
+try { playTrack(currentId, null, true); } catch (e) {}
 return;
 }
 try { if (audio) { audio.pause(); audio.onended = null; audio.onerror = null; audio.onloadedmetadata = null; audio.onplay = null; audio.onpause = null; if (audio.parentNode) audio.parentNode.removeChild(audio); } } catch (e) {}
@@ -75214,6 +75220,22 @@ document.removeEventListener('touchend', retry, true);
 document.removeEventListener('click', retry, true);
 }
 let wantPlay = false;
+/* v950：统一暂停锁。用户/TA 主动暂停后，任何自动补播链路都不得重新打开歌曲。
+   pauseLock 只由明确的用户播放手势（toggle 播放分支 / 非自动 playTrack）清除。 */
+let pauseLock = false;
+function autoPlayBlocked() { return !!(pauseLock || !wantPlay || taPauseActive || callHoldPending); }
+function lockPaused() {
+  pauseLock = true; wantPlay = false; playRejected = false;
+  try { clearBgResume(); } catch (e) {}
+  try { disarmAutoResume(); } catch (e) {}
+  try { disarmInvitePlayCheck(); } catch (e) {}
+  try { clearStallGuard(); } catch (e) {}
+}
+function unlockPlayIntent() { pauseLock = false; }
+function disarmInvitePlayCheck() {
+  if (invitePlayCheckTimer) { clearTimeout(invitePlayCheckTimer); invitePlayCheckTimer = null; }
+  inviteCheckStage = 0;
+}
 let bgBrokeAudio = false;
 try {
 Object.defineProperty(window, '__musicWantPlay', {
@@ -75229,10 +75251,11 @@ bgResumeTimers.forEach(clearTimeout);
 bgResumeTimers = [];
 }
 function keepBgResumeAlive() {
-if (!wantPlay || callHoldPending) return;
+if (autoPlayBlocked()) return; // v950
 scheduleBgResume();
 }
 function scheduleBgResume() {
+if (autoPlayBlocked()) { clearBgResume(); return; } // v950
 clearBgResume();
 [300, 1500, 5000, 12000].forEach(function (d) {
 bgResumeTimers.push(setTimeout(function () { tryResumePlayback(); }, d));
@@ -75240,7 +75263,7 @@ bgResumeTimers.push(setTimeout(function () { tryResumePlayback(); }, d));
 bgResumeTimers.push(setTimeout(keepBgResumeAlive,12000));
 }
 function tryResumePlayback() {
-if (!wantPlay || callHoldPending) return;
+if (autoPlayBlocked()) return; // v950
 if (bgResumeFails >= 6) {
 if (Date.now() - bgResumeFailAt < 60000) return;
 bgResumeFails = 0;
@@ -75269,7 +75292,7 @@ p2.then(function () { try { if (el === audio) el.muted = false; } catch (e) {} b
 }
 }
 function rebuildAndPlay(m) {
-if (!wantPlay || !currentId || currentId !== m.id) return;
+if (autoPlayBlocked() || !currentId || currentId !== m.id) return; // v950
 if (!(m.source === 'url' && m.url)) return; // 本地 Blob 歌只走原元素续播
 try { if (audio) { audio.onended = null; audio.onerror = null; audio.onloadedmetadata = null; audio.onplay = null; audio.onpause = null; audio.pause(); if (audio.parentNode) audio.parentNode.removeChild(audio); } } catch (e) {}
 audio = createAudio();
@@ -75281,9 +75304,9 @@ const p = audio.play();
 if (p && p.catch) p.catch(function () { bgResumeFails++; bgResumeFailAt = Date.now(); });
 }
 function resumeOnForeground() {
-if (bgBrokeAudio && wantPlay && currentId && !callHoldPending && !taPauseActive && !httpsRetrying && !demoFallbackBusy) {
+if (bgBrokeAudio && wantPlay && !pauseLock && currentId && !callHoldPending && !taPauseActive && !httpsRetrying && !demoFallbackBusy) {
 bgBrokeAudio = false;
-try { playTrack(currentId); } catch (e) {}
+try { playTrack(currentId, null, true); } catch (e) {}
 return;
 }
 bgBrokeAudio = false;
@@ -75309,6 +75332,7 @@ document.addEventListener(ev, function () { lastGestureAt = Date.now(); }, { cap
 });
 function recentUserGesture() { return Date.now() - lastGestureAt < 4000; }
 function handlePlayReject(err) {
+if (autoPlayBlocked()) return; // v950：已暂停不再武装补播
 playRejected = true;
 if (httpsRetrying || demoFallbackBusy) return;
 const blocked = !err ||
@@ -75436,7 +75460,7 @@ return true;
 function offerRemoveDamagedSong(m) {
 if (!m) return;
 if (document.hidden) { bgBrokeAudio = true; return; } // v3.26.x：后台冻结/断流误触发 onerror，不弹「移出」窗不计数；v3.29.x：标记后台断流，切回前台重建
-wantPlay = false; clearBgResume(); // v3.10.x：真失败＝停止意图，不再自动续播
+lockPaused(); // v950/v3.10.x：真失败＝停止意图，不再自动续播
 try { if (audio) audio.pause(); } catch (e) {}
 try { syncPlayIcons(false); } catch (e) {}
 const cnt = (failMap[m.id] || 0) + 1;
@@ -75535,8 +75559,7 @@ position: Math.min(Math.max(audio.currentTime, 0), audio.duration)
 } catch (e) {}
 }
 function stopFromMediaSession() {
-wantPlay = false;
-clearBgResume();
+lockPaused(); // v950
 teardownAudio();
 currentId = null;
 updatePlayerBar();
@@ -75560,7 +75583,7 @@ const dur = el.duration || 0;
 const el2 = document.getElementById('sm-pb-dur');
 if (el2) el2.textContent = fmtDur(dur);
 if (m && dur) { m.duration = dur; saveLibrary(); updateDurUI(m.id, dur); }
-if (playRejected && currentId === m.id) {
+if (playRejected && !autoPlayBlocked() && currentId === m.id) { // v950
 playRejected = false;
 try { el.muted = true; } catch (e) {}
 const p2 = el.play();
@@ -75582,9 +75605,11 @@ el.onplay = function () { if (el !== audio) return; playRejected = false; bgResu
 if (m && m.probeFail) { try { delete m.probeFail; saveLibrary(); renderLibrary(); } catch (e) {} }; // v3.28.x：每次真正出声都重新绑定歌曲媒体条——后台短暂打断被 bg-keep 接管媒体会话（元数据换成「Mochi 后台保活」）后，恢复播放时若不重设歌曲元数据，通知栏媒体条会停在保活条或直接消失
 try { updateMediaSession(true); } catch (e) {} };
 el.onpause = function () { if (el !== audio) return; syncPlayIcons(false); try { if (navigator.mediaSession) navigator.mediaSession.playbackState = (wantPlay && !callHoldPending) ? 'playing' : 'paused'; } catch (e) {} try { window.__musicPlaying = false; } catch (e) {} // v3.28.x：外部打断（还想播）保持 playbackState='playing'，避免 Chrome 把页面当闲置标签冻结、通知栏媒体条消失；仅用户主动暂停才标 'paused'。v3.10.x：非用户暂停（后台省电/音频焦点抢占/系统打断）→ 定时补播反击
-if (wantPlay && !callHoldPending && !taPauseActive) scheduleBgResume(); };
+if (wantPlay && !pauseLock && !callHoldPending && !taPauseActive) scheduleBgResume(); }; // v950
 }
-function playTrack(id, fromWidget) {
+function playTrack(id, fromWidget, fromAuto) {
+if (fromAuto && autoPlayBlocked()) return; // v950：自动来源一律先过暂停锁
+unlockPlayIntent();
 const m = findTrack(id);
 if (!m) return;
 markFloatSource(fromWidget);
@@ -75670,7 +75695,7 @@ cur.url = neteaseMetingUrl(rid);
 cur._netShortDirty = false;
 saveLibrary();
 renderLibrary();
-playTrack(m.id, fromWidget);
+playTrack(m.id, fromWidget, true); // v950：异步解析完成仍属自动链路
 return;
 }
 cur._netShortDirty = false;
@@ -75715,6 +75740,7 @@ return;
 }
 if (audio.paused) {
 const el = audio; // #795：手势链异步回调期间可能已切歌，只认点击时那个元素
+unlockPlayIntent(); // v950：明确的播放手势＝解除暂停锁
 cancelTaPause();
 const p = el.play();
 if (p && p.catch) p.catch((err) => {
@@ -75741,7 +75767,7 @@ armAutoResume();
 } else { armAutoResume(); }
 });
 }
-else { wantPlay = false; clearBgResume(); cancelTaPause(); audio.pause(); } // v3.10.x：用户主动暂停＝清除意图，后台补播不得打扰；v3.27.x：TA 暂停互动一并作废
+else { lockPaused(); cancelTaPause(); try { audio.pause(); } catch (e950) {} } // v950：统一暂停锁，撤掉所有待触发的自动补播；v3.10.x：用户主动暂停＝清除意图；v3.27.x：TA 暂停互动一并作废
 }
 let callHoldPlaying = false;
 let callHoldFloatShown = false;
@@ -75754,10 +75780,10 @@ callHoldPlaying = !!(audio && !audio.paused);
 callHoldFloatShown = !!(el && !el.hidden);
 callHoldPending = !audio && !!currentId;
 cancelTaPause();
-if (audio && !audio.paused) { wantPlay = false; clearBgResume(); audio.pause(); } // v3.10.x：来电 hold＝清除意图，通话期间不自动续播
+if (audio && !audio.paused) { lockPaused(); try { audio.pause(); } catch (e950) {} } // v950/v3.10.x：来电 hold＝上暂停锁，通话期间不自动续播
 if (el) el.hidden = true;
 } else {
-if (audio && currentId && (callHoldPlaying || callHoldPending)) {
+if (audio && currentId && !pauseLock && wantPlay && (callHoldPlaying || callHoldPending)) { // v950
 const p = audio.play();
 if (p && p.catch) p.catch(() => {
 playRejected = true;
@@ -76683,6 +76709,7 @@ invitePlayCheckTimer = setTimeout(invitePlayCheckStep, 4000);
 function invitePlayCheckStep() {
 invitePlayCheckTimer = null;
 try {
+if (autoPlayBlocked()) { disarmInvitePlayCheck(); return; } // v950：主动暂停后不再检查/补播
 if (!currentId) return; // 曲目加载失败等路径已有各自的 toast，不重复打扰
 if (!audio) {
 if (inviteCheckStage === 0) { inviteCheckStage = 1; invitePlayCheckTimer = setTimeout(invitePlayCheckStep, 5000); return; }
@@ -76690,7 +76717,7 @@ if (inviteCheckStage === 1) {
 inviteCheckStage = 2;
 const retryId = currentId;
 try { toast('本地音乐读取较慢，正在重试…'); } catch (e) {}
-try { playTrack(retryId); } catch (e) {}
+try { playTrack(retryId, null, true); } catch (e) {} // v950
 invitePlayCheckTimer = setTimeout(invitePlayCheckStep, 5000);
 return;
 }
@@ -76934,7 +76961,7 @@ const others = list.filter(x => x.id !== currentId);
 const t = others[Math.floor(Math.random() * others.length)];
 taMusicSys(name + ' 切到了下一首《' + (t.name || '未知歌曲') + '》');
 addRecord(t.id, 'TA 切到了下一首');
-setTimeout(() => { if (currentId === endedId) playTrack(t.id); }, 300);
+setTimeout(() => { if (currentId === endedId) playTrack(t.id, null, true); }, 300); // v950
 return true;
 }
 return false;
@@ -76945,7 +76972,7 @@ if (list.length > 1) {
 const t = list[Math.floor(Math.random() * list.length)];
 taMusicSys(name + ' 随机挑了一首《' + (t.name || '未知歌曲') + '》');
 addRecord(t.id, 'TA 随机挑了一首');
-setTimeout(() => { if (currentId === endedId) playTrack(t.id); }, 300);
+setTimeout(() => { if (currentId === endedId) playTrack(t.id, null, true); }, 300); // v950
 return true;
 }
 return false;
@@ -77014,6 +77041,7 @@ taPauseResumeTimer = null;
 if (!taPauseActive || !audio || !currentId || currentId !== endedId) { taPauseActive = false; taPauseFiredId = null; return; }
 taPauseActive = false;
 taPauseFiredId = null;
+if (pauseLock || !wantPlay) return; // v950：用户在 3.5s 窗口内手动暂停，作废剧情恢复
 bookTaPauseFired(endedId);
 const p2 = audio.play();
 if (p2 && p2.catch) p2.catch(function () {
@@ -139177,6 +139205,9 @@ html:not([data-theme="dark"]) .op-sw-music{background:rgba(0,0,0,.035);border-co
            mo2.observe(d,{attributes:true,attributeFilter:['class']}); }
   }catch(e){}
 })();
+</script>
+<script>/* v950：加载标记 */
+(function(){ if(window.__mochiLoaded) window.__mochiLoaded.push("v950.js"); })();
 </script>
 </body>
 </html>
