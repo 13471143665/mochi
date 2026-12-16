@@ -76835,6 +76835,10 @@ taMusicSys(switchNow
 : '你接受了 ' + name + ' 的听歌邀请，一起听《' + trackName + '》', true);
 toast('开始播放');
 armInvitePlayCheck(); // #904b
+/* v955（用户直派「接受了他的听歌邀请后就开音乐的悬浮播放小框」）：接受邀请＝自动开启
+   悬浮播放小框开关，与音乐页 #music-float-en / 桌面第二页 #desk-float-en 同源；
+   v943 的 sync943 轮询会把桌面开关同步过来，v950 的暂停锁不受影响（只改显示开关）。 */
+try { settings.floatEn = true; floatClosed = false; floatHideByWidget = false; saveSettings(); syncFloatToggle(); } catch (eV955) {}
 renderFloat(); // #904a：hold 藏起的小框随新播放意图立刻恢复（本地歌异步起播由 onplay 再刷新）
 });
 return true;
@@ -139398,6 +139402,146 @@ html[data-theme="dark"] #mochi-msg-bubble .mmb-badge{border-color:#222}
   setTimeout(sync,1200);
 })();
 (function(){ if(window.__mochiLoaded) window.__mochiLoaded.push("v954.js"); })();
+</script>
+
+<style id="v955-css">
+/* v955-1：圆形头像浮窗＝聊天头像通用大小（.msg-av 40px）+ 当前头像，无白边；
+   红点数字在红点最中间，红点/弹窗/聊天消息/桌面消息弹窗一律无白边 */
+#mochi-msg-bubble{width:40px;height:40px;border:0!important;background:transparent!important;
+  box-shadow:none!important;border-radius:var(--msg-av-radius,50%);overflow:visible;
+  padding:0;right:18px;bottom:calc(env(safe-area-inset-bottom,0px) + 88px);}
+#mochi-msg-bubble .mmb-av{width:100%;height:100%;border-radius:var(--msg-av-radius,50%);
+  background:transparent;overflow:hidden;}
+#mochi-msg-bubble .mmb-av img{width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block;}
+#mochi-msg-bubble .mmb-av svg{width:20px;height:20px;stroke:currentColor;}
+#mochi-msg-bubble .mmb-badge{top:-3px;right:-3px;min-width:18px;height:18px;padding:0 4px;
+  border:0!important;box-shadow:none;border-radius:9px;background:#f0333c;color:#fff;
+  font-size:11px;font-weight:700;line-height:1;display:flex;align-items:center;justify-content:center;
+  text-align:center;transform:none;white-space:nowrap;}
+html[data-theme="dark"] #mochi-msg-bubble{background:transparent!important;border:0!important;}
+html[data-theme="dark"] #mochi-msg-bubble .mmb-av{background:transparent;color:#aaa;}
+html[data-theme="dark"] #mochi-msg-bubble .mmb-badge{border:0!important;}
+.msg-bubble{border:0!important;}
+.desk-msg{border:0!important;}
+[data-theme="dark"] .desk-msg{border:0!important;}
+/* v955-2：音乐页 / 专属字卡页 顶栏右上角的「最早 / 最新」圆按钮（截图3 原图标与功能） */
+.mmb-topnav{display:flex;align-items:center;gap:6px;margin-left:auto;flex:0 0 auto;}
+.mmb-topnav button{width:30px;height:30px;border-radius:50%;padding:0;cursor:pointer;
+  border:1.4px solid rgba(150,110,125,.42);background:rgba(255,255,255,.72);color:#8d5f6f;
+  display:flex;align-items:center;justify-content:center;-webkit-tap-highlight-color:transparent;
+  font-family:inherit;}
+.mmb-topnav button svg{width:15px;height:15px}
+.mmb-topnav button:active{background:rgba(150,110,125,.14)}
+[data-theme="dark"] .mmb-topnav button{border-color:rgba(255,255,255,.3);background:rgba(30,30,30,.72);color:#e6cdd8}
+/* v955-3：桌面第二页歌词/歌名较长时，把日历调小并压掉多余间距，整页不上下滑动 */
+.page-slide.second{overflow-y:hidden!important;overscroll-behavior-y:none;}
+.page-slide.second #music-widget{margin-top:10px;margin-bottom:8px;min-height:180px;}
+.page-slide.second .mini-row{margin-bottom:8px;}
+.page-slide.second .mini-card[data-card-bg="cal"]{height:56px;padding:6px 12px;border-radius:16px;}
+.page-slide.second .mini-card[data-card-bg="cal"] .mc-top{font-size:10px;line-height:1.2;}
+.page-slide.second .mini-card[data-card-bg="cal"] #mini-cal-text{font-size:11px;margin-top:2px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.35;}
+.page-slide.second .app-grid{margin-bottom:0;}
+html.tablet .page-slide.second .mini-card[data-card-bg="cal"]{height:auto;min-height:56px;}
+</style>
+
+<script>
+/* v955：圆形消息浮窗可任意移动（位置落当前桌面存档）；↑↓ 圆按钮一键到顶/到底 */
+(function () {
+  'use strict';
+  var el = document.getElementById('mochi-msg-bubble');
+  var KEY = 'mochi-msg-bubble-pos';
+
+  /* ---- A. 可任意移动 ---- */
+  if (el) {
+    var drag = null, moved = false;
+    function st() { try { return (window.activeStore && window.activeStore()) || null; } catch (e) { return null; } }
+    function clamp(x, y) {
+      var w = el.offsetWidth || 40, h = el.offsetHeight || 40, m = 4;
+      var maxX = Math.max(m, window.innerWidth - w - m), maxY = Math.max(m, window.innerHeight - h - m);
+      return { x: Math.min(maxX, Math.max(m, x)), y: Math.min(maxY, Math.max(m, y)) };
+    }
+    function apply(p) { el.style.left = p.x + 'px'; el.style.top = p.y + 'px'; el.style.right = 'auto'; el.style.bottom = 'auto'; }
+    function save() {
+      var q = st(); if (!q || !q.set) return;
+      try { q.set(KEY, JSON.stringify({ left: el.style.left, top: el.style.top })); } catch (e) {}
+    }
+    function restore() {
+      var q = st(), raw = q && q.get ? q.get(KEY) : null;
+      if (!raw) return;
+      try { var p = JSON.parse(raw), c = clamp(parseFloat(p.left), parseFloat(p.top));
+        if (isFinite(c.x) && isFinite(c.y)) apply(c); } catch (e) {}
+    }
+    restore();
+    el.style.touchAction = 'none';
+    el.addEventListener('pointerdown', function (e) {
+      if (e.button && e.button !== 0) return;
+      try { el.setPointerCapture(e.pointerId); } catch (er) {}
+      var r = el.getBoundingClientRect();
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, l: r.left, t: r.top };
+      moved = false;
+    });
+    el.addEventListener('pointermove', function (e) {
+      if (!drag || e.pointerId !== drag.id) return;
+      var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (!moved && Math.sqrt(dx * dx + dy * dy) < 4) return;
+      moved = true;
+      apply(clamp(drag.l + dx, drag.t + dy));
+      if (e.cancelable) e.preventDefault();
+    });
+    function end(e) {
+      if (!drag || e.pointerId !== drag.id) return;
+      drag = null;
+      if (moved) { save(); setTimeout(function () { moved = false; }, 0); }
+    }
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+    /* 捕获阶段吞掉「拖动结束那一下 click」，避免误进聊天；未拖动的手势照常点击 */
+    el.addEventListener('click', function (e) {
+      if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; }
+    }, true);
+    window.addEventListener('resize', function () { if (el.style.left) restore(); });
+    window.__mochiMsgBubblePos = { restore: restore, save: save, clamp: clamp };
+  }
+
+  /* ---- B. 截图3 的 ↑↓ 圆按钮：加到音乐页 / 专属字卡页顶栏右上角 ---- */
+  var UP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
+  var DN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M19 12l-7 7-7-7"/></svg>';
+  function mount(pid, id) {
+    var page = document.getElementById(pid); if (!page) return;
+    var head = page.querySelector(':scope > .chat-head'); if (!head) return;
+    if (head.querySelector('.mmb-topnav')) return;
+    var nav = document.createElement('div');
+    nav.className = 'mmb-topnav'; nav.id = id;
+    nav.innerHTML = '<button type="button" data-dir="top" aria-label="回到最上" title="回到最上">' + UP + '</button>' +
+                    '<button type="button" data-dir="bottom" aria-label="到最下" title="到最下">' + DN + '</button>';
+    head.appendChild(nav);   /* .ch-name 是 flex:1，末尾元素自然靠右；#cc-fit-btn 若显示在更右 */
+  }
+  mount('page-music', 'mmb-topnav-music');
+  mount('page-custom-cards', 'mmb-topnav-cards');
+  /* 找本页真正可滚的容器：音乐页是 .cal-scroll，字卡页是 .page 自己 */
+  function scrollBox(page) {
+    var cand = page.querySelectorAll('.cal-scroll, .sm-scroll, .card-list, .gs-scroll');
+    for (var i = 0; i < cand.length; i++) {
+      var q = cand[i];
+      try {
+        var oy = getComputedStyle(q).overflowY;
+        if ((oy === 'auto' || oy === 'scroll') && q.scrollHeight > q.clientHeight + 4) return q;
+      } catch (e) {}
+    }
+    return page;
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target && e.target.closest ? e.target.closest('.mmb-topnav button') : null;
+    if (!b) return;
+    var page = b.closest('.page'); if (!page) return;
+    var sc = scrollBox(page);
+    var top = b.getAttribute('data-dir') === 'top' ? 0 : sc.scrollHeight;
+    try { sc.scrollTo({ top: top, behavior: 'smooth' }); } catch (er) { sc.scrollTop = top; }
+  });
+  window.__mochiTopNav = { scrollBox: scrollBox, mount: mount };
+})();
+(function(){ if(window.__mochiLoaded) window.__mochiLoaded.push("v955.js"); })();
 </script>
 </body>
 </html>
