@@ -82124,15 +82124,15 @@ setTimeout(boot, 3000);
     if (bar) return bar;
     bar = document.createElement('div');
     bar.id = 'cc-sat-bar';
-    var opts = '<option value="">全部分数</option>';
-    for (var s = 1; s <= 10; s++) opts += '<option value="' + s + '">' + s + ' 分</option>';
+    /* v956（用户直派「截图2，3里的全部分数删掉，不许在字卡分组看得到（全部分数）」）：
+       分数下拉连同「全部分数（N）」选项整块移除；TA 的评分只保留 全部/易/中/难 四档。
+       scoreFilter 恒为 ''，applyFilter 里的分数分支自然不会生效。 */
     bar.innerHTML =
       '<span class="cc-sat-cap">TA 的评分</span>' +
       '<span class="cc-sat-chip sel" data-sat="">全部 <b data-n="">0</b></span>' +
       '<span class="cc-sat-chip" data-sat="easy"><i></i>易 <b data-n="easy">0</b></span>' +
       '<span class="cc-sat-chip" data-sat="mid"><i></i>中 <b data-n="mid">0</b></span>' +
-      '<span class="cc-sat-chip" data-sat="hard"><i></i>难 <b data-n="hard">0</b></span>' +
-      '<select id="cc-sat-score" title="按分数筛选（1~10 分）">' + opts + '</select>';
+      '<span class="cc-sat-chip" data-sat="hard"><i></i>难 <b data-n="hard">0</b></span>';
     var anchor = document.querySelector('#page-custom-cards .card-search') || listEl();
     if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(bar, anchor);
     var hint = document.createElement('div');
@@ -82145,13 +82145,7 @@ setTimeout(boot, 3000);
       filter = chip.dataset.sat || '';
       applyFilter();
     });
-    /* v47：分数下拉与易/中/难可叠加，选「全部分数」即只看档位条件 */
-    var scSel = $('cc-sat-score');
-    if (scSel) scSel.addEventListener('change', function () {
-      scoreFilter = scSel.value || '';
-      scSel.classList.toggle('sel', !!scoreFilter);
-      applyFilter();
-    });
+    /* v956：分数下拉已删除，不再挂 change 监听 */
     return bar;
   }
 
@@ -82219,7 +82213,7 @@ setTimeout(boot, 3000);
       var key = ns[k].getAttribute('data-n');
       ns[k].textContent = counts[key] || 0;
     }
-    /* v47：每个分数后面带上真实条数，方便直接挑分数看 */
+    /* v956：分数下拉已删除；下面这段只在旧存档残留下拉存在时做兼容清理 */
     var scSel = $('cc-sat-score');
     if (scSel) {
       for (var sc = 1; sc <= 10; sc++) {
@@ -139542,6 +139536,67 @@ html.tablet .page-slide.second .mini-card[data-card-bg="cal"]{height:auto;min-he
   window.__mochiTopNav = { scrollBox: scrollBox, mount: mount };
 })();
 (function(){ if(window.__mochiLoaded) window.__mochiLoaded.push("v955.js"); })();
+</script>
+
+<style id="v956-css">
+/* v956-1：第二页改弹性列，日历吃掉播放器与图标行之间的全部剩余高度；
+   图标行由 __mochiAlign956 动态贴到第一页图标行的同一高度（只对齐高度，列数不变） */
+.page-slide.second{display:flex;flex-direction:column;
+  overflow-y:hidden!important;overscroll-behavior-y:none;}
+.page-slide.second > #music-widget{flex:0 0 auto;height:auto;min-height:190px;
+  margin-top:46px;margin-bottom:8px;justify-content:flex-start;}
+.page-slide.second > .mini-row{flex:1 1 auto;min-height:56px;
+  margin-top:0;margin-bottom:8px;align-items:stretch;}
+.page-slide.second > .mini-row > .mini-card[data-card-bg="cal"]{height:100%;min-height:56px;}
+.page-slide.second > .app-grid.p2-grid{flex:0 0 auto;margin-top:0;margin-bottom:0;}
+/* v956-2：播放器歌名留出 3 行容量，1 行歌名落在顺序第二行（3 行盒内垂直居中） */
+.page-slide.second #mw-song{font-size:16px;line-height:1.35;
+  height:4.05em;min-height:4.05em;max-height:4.05em;
+  display:flex;align-items:center;overflow:hidden;
+  white-space:normal;word-break:break-word;}
+.page-slide.second .mw-info{display:flex;flex-direction:column;justify-content:center;}
+/* v956-3：字卡分组不再出现「全部分数」，任何残留下拉也一律不可见 */
+#cc-sat-bar select,#cc-sat-score{display:none!important;}
+</style>
+
+<script>
+/* v956：桌面第二页图标行与第一页图标行高度齐平的动态校准。
+   第二页是弹性列：播放器固定、日历 flex:1 撑满剩余、图标行固定，
+   因此只要把第二页 padding-bottom 设成「页高 - 图标行高 - 第一页图标行起始」，
+   图标行就永远落在与第一页图标行相同的 y 上（换机型/换缩放也自动跟随）。 */
+(function () {
+  'use strict';
+  function align956() {
+    try {
+      var s1 = document.querySelector('#desktop-pages .page-slide:first-child');
+      var s2 = document.querySelector('#desktop-pages .page-slide.second');
+      if (!s1 || !s2) return;
+      var g1 = s1.querySelector('.app-grid');
+      var g2 = s2.querySelector('.app-grid.p2-grid');
+      if (!g1 || !g2) return;
+      var top = g1.getBoundingClientRect().top - s1.getBoundingClientRect().top;
+      var h = g2.getBoundingClientRect().height;
+      var sh = s2.getBoundingClientRect().height;
+      if (!(sh > 0 && h > 0 && top >= 0)) return;
+      var v = Math.max(18, sh - h - top).toFixed(1) + 'px';
+      if (s2.style.paddingBottom !== v) s2.style.paddingBottom = v;
+    } catch (e) {}
+  }
+  window.__mochiAlign956 = align956;
+  window.addEventListener('load', function () {
+    align956(); setTimeout(align956, 300); setTimeout(align956, 1200);
+  });
+  window.addEventListener('resize', align956);
+  document.addEventListener('mochi-restore-done', align956);
+  try {
+    var s2 = document.querySelector('.page-slide.second');
+    if (s2 && window.MutationObserver) {
+      new MutationObserver(function () { align956(); })
+        .observe(s2, { childList: true, subtree: true });
+    }
+  } catch (e) {}
+})();
+(function(){ if(window.__mochiLoaded) window.__mochiLoaded.push("v956.js"); })();
 </script>
 </body>
 </html>
