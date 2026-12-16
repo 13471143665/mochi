@@ -139567,6 +139567,7 @@ html.tablet .page-slide.second .mini-card[data-card-bg="cal"]{height:auto;min-he
 (function () {
   'use strict';
   function align956() {
+    if (window.__mochiAlign957) return; /* v957：由绝对定位校准接管 */
     try {
       var s1 = document.querySelector('#desktop-pages .page-slide:first-child');
       var s2 = document.querySelector('#desktop-pages .page-slide.second');
@@ -139597,6 +139598,69 @@ html.tablet .page-slide.second .mini-card[data-card-bg="cal"]{height:auto;min-he
   } catch (e) {}
 })();
 (function(){ if(window.__mochiLoaded) window.__mochiLoaded.push("v956.js"); })();
+</script>
+
+<style id="v957-css">
+/* v957：第二页图标行改为相对页顶绝对定位，初始位置与第一页图标行严格齐平。
+   top 由 __mochiAlign957 动态写入（= 第一页图标行相对页顶高度），
+   因此 Edge / Redmi K70E 这类带地址栏的矮视口也成立，不再依赖上方剩余空间。 */
+.page-slide.second{position:relative;}
+.page-slide.second > .app-grid.p2-grid{
+  position:absolute;left:0;right:0;top:464px;
+  margin:0;z-index:2;
+}
+</style>
+
+<script>
+/* v957：桌面第二页图标初始位置与第一页图标行齐平（跨机型/跨浏览器/跨缩放）。
+   v956 的 padding 推挤法在矮视口会失效，这里改为绝对定位 + 内容盒精确切分。 */
+(function () {
+  'use strict';
+  function align957() {
+    try {
+      var s1 = document.querySelector('#desktop-pages .page-slide:first-child');
+      var s2 = document.querySelector('#desktop-pages .page-slide.second');
+      if (!s1 || !s2) return;
+      var g1 = s1.querySelector('.app-grid');
+      var g2 = s2.querySelector('.app-grid.p2-grid');
+      if (!g1 || !g2) return;
+      /* 第一页图标行相对第一页顶部的高度＝第二页图标行应处的相对高度 */
+      var T = g1.getBoundingClientRect().top - s1.getBoundingClientRect().top;
+      var sh = s2.getBoundingClientRect().height;
+      if (!(sh > 0 && T > 0 && T < sh)) return;
+      var tv = T.toFixed(1) + 'px';
+      if (g2.style.top !== tv) g2.style.top = tv;
+      /* 让弹性列的内容盒恰好 T 高：播放器固定、日历 flex:1 吃掉中间剩余 */
+      var pv = Math.max(0, sh - T).toFixed(1) + 'px';
+      if (s2.style.paddingBottom !== pv) s2.style.paddingBottom = pv;
+    } catch (e) {}
+  }
+  window.__mochiAlign957 = align957;
+  /* 兼容 v956 测试桥接与历史回归里对旧函数名的调用 */
+  window.__mochiAlign956 = align957;
+  var ticks = 0;
+  function warm() {                 /* 加载器/异步渲染环境：前 2 秒持续校准 */
+    if (ticks++ > 40) return;
+    align957();
+    if (window.requestAnimationFrame) requestAnimationFrame(warm);
+    else setTimeout(warm, 50);
+  }
+  if (document.readyState === 'complete') { align957(); warm(); }
+  else window.addEventListener('load', function () { align957(); warm(); });
+  [60, 300, 800, 1600].forEach(function (t) { setTimeout(align957, t); });
+  window.addEventListener('resize', align957);
+  window.addEventListener('orientationchange', function () { setTimeout(align957, 120); });
+  document.addEventListener('mochi-restore-done', align957);
+  document.addEventListener('mochi-fg-resume', align957);
+  try {
+    var s2 = document.querySelector('.page-slide.second');
+    if (s2 && window.MutationObserver) {
+      new MutationObserver(function () { align957(); })
+        .observe(s2, { childList: true, subtree: true });
+    }
+  } catch (e) {}
+})();
+(function(){ if(window.__mochiLoaded) window.__mochiLoaded.push("v957.js"); })();
 </script>
 </body>
 </html>
