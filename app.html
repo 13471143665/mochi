@@ -16217,7 +16217,7 @@ html:not([data-theme="dark"]) .op-item.dragging{outline-color:rgba(0,0,0,.25)}
         <div class="np-modal-mask" data-tclose="1"></div>
         <div class="np-modal-card">
           <div class="np-modal-h">TA 也摘一句</div>
-          <div class="np-modal-desc">开着的时候，TA 每首歌按下面的概率抽一次；没抽中的歌一句都不摘，抽中了才偶尔摘一句发给你。</div>
+          <div class="np-modal-desc">开着的时候，TA 每首歌按下面的概率抽一次，抽中了才偶尔摘一句发给你；歌词页开或关都不影响摘取，播放着就能随时摘。</div>
           <!-- v951：概率改成可自己输入数字（0-100，0＝关闭） -->
           <div class="np-ta-chips np-ta-prob" id="npTaChips">
             <span class="np-ta-prob-lb">每首抽中</span>
@@ -77777,7 +77777,22 @@ function render(force) {
   if (ly.id !== m.id && isLyricOpen()) loadLyric(m);
 }
 
+/* v953（用户直派「播放音乐就可随时摘取」）：
+   自动摘取彻底与 UI 显隐脱钩：不看「正在播放」大页是否打开、不看歌词页是否切到歌词，
+   只要 P.playing() 就先保证歌词数据可用（loadLyric 只往隐藏容器画，不改任何开关），
+   再让聊天摘句与字卡摘取按各自规则走。放在 tick 最前面以绕开 isOpen() 门槛。 */
+function lyricAutoPickTick() {
+  try {
+    if (!P.playing()) return;
+    var cur = P.current();
+    if (!cur) return;
+    if (ly.id !== cur.id || !ly.lines.length) loadLyric(cur);
+    taChance();
+    lyricCardChance();
+  } catch (e) {}
+}
 function tick() {
+  lyricAutoPickTick();   /* v953：播放着就能随时摘，与页面/歌词页显隐无关 */
   if (!isOpen()) return;
   var m = P.current();
   if (!m) {
@@ -77810,8 +77825,7 @@ function tick() {
     if ($('npTimer')) $('npTimer').classList.remove('on');
   }
   if (isLyricOpen()) followLyric(false);
-  taChance();
-  lyricCardChance();
+  /* v953：自动摘取已移到 lyricAutoPickTick()，不再受 isOpen()/isLyricOpen() 限制 */
 }
 
 /* ---------- 进度拖动 ---------- */
@@ -78433,28 +78447,30 @@ function taChance() {
   if (!P.playing()) return;
   var cur = P.current();
   if (!cur || ly.id !== cur.id || !ly.lines.length) return;
-  /* v946（用户直派「他关闭歌词后会被迫再次打开」）：歌词页关着就不自动摘句，
-     任何自动摘句路径都不去动歌词页的开关状态，也不把用户从封面拉回歌词页 */
-  if (!isLyricOpen()) return;
-  /* v952：每首歌只抽一次，没抽中的歌整首都不摘；抽中之后仍受额度与 30 秒冷却约束 */
+  /* v953（用户直派「歌词页开或关都不影响摘取」）：不再看歌词页显隐；
+     摘句路径依旧不动歌词页开关、不把用户从封面拉回歌词页（保留 v946 的修复） */
+  /* v952：每首歌只抽一次，没抽中的歌整首都不发消息；抽中之后仍受额度与 30 秒冷却约束 */
   if (!taSongHit(cur)) return;
   if (taPickedOf(cur) >= taQuota()) return;
   if (Date.now() - taLast < 30000) return;
   if (taSayOne(true)) { taLast = Date.now(); taPickedMark(cur, taPickedOf(cur) + 1); }
 }
-/* v952：TA 听歌时把一句歌词摘进「专属字卡 → 歌词摘取」。
-   与聊天摘句共用「每首歌只抽一次」的决策：没抽中整首不摘，不强制每首歌都留一句；
-   抽中的歌按 1/3/9 条额度最多留几句，不再每 600ms 反复掷骰子。 */
+/* v53：TA 听歌时随机把一句歌词摘进「专属字卡 → 歌词摘取」。
+   每首歌只掷一次骰子（ly.cardSong 记当前歌），没掷中就整首不摘，不强制每首歌都留一句；
+   摘到也只加一条，不会把整首歌词都塞进字卡库。
+   v953（用户直派「歌词字卡摘取改回去」）：回滚掉 v952 的每首一次抽签耦合，恢复这条
+   独立的 40% 骰子链路；额度仍按 1/3/9 条档位，命中后一首歌只摘一次不重复塞卡。 */
+var LYRIC_CARD_P = 40;
 function lyricCardChance() {
   try {
-    if (taProb <= 0) return;
+    if (taProb <= 0) return;          /* v951：概率输 0＝自动摘句与字卡摘取一起停 */
     if (!P.playing()) return;
     var cur = P.current();
     if (!cur) return;
     if (ly.id !== cur.id || !ly.lines.length) return;
-    if (!taSongHit(cur)) return;
     var quota = taQuota();
-    if ((cur.__lyCardPicked || 0) >= quota) return;   /* 同一首只摘一次，不重复塞卡 */
+    if ((cur.__lyCardPicked || 0) >= quota) return;   /* 同一首只掷一次骰子 */
+    if (Math.random() * 100 >= LYRIC_CARD_P) return;
     if (typeof window.__ccLyricPick !== 'function') return;
     var ban = {}, added = 0;
     for (var t = 0; t < quota * 4 && added < quota; t++) {
@@ -139265,6 +139281,10 @@ html:not([data-theme="dark"]) .op-sw-music{background:rgba(0,0,0,.035);border-co
 <style id="v952-css">/* v952：每首歌只抽一次摘句决策，无新增样式 */</style>
 <script>/* v952：加载标记 */
 (function(){ if(window.__mochiLoaded) window.__mochiLoaded.push("v952.js"); })();
+</script>
+<style id="v953-css">/* v953：摘取与页面显隐脱钩，无新增样式 */</style>
+<script>/* v953：加载标记 */
+(function(){ if(window.__mochiLoaded) window.__mochiLoaded.push("v953.js"); })();
 </script>
 </body>
 </html>
