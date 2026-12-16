@@ -22328,8 +22328,28 @@ try { okBtn.click(); } catch (e7) {}
 return;
 }
 if (window.mochiPickLog) window.mochiPickLog(o.entry || 'modal-ok', 'leg:modal-ok');
+/* v963：手机内核对透明覆盖 input 常不弹选择器 —— 在点击手势内显式 showPicker */
+try { if (typeof input.showPicker === 'function') input.showPicker(); } catch (eSP) {}
+/* v963：1.2s 仍未取到文件、且页面还在前台有焦点＝选择器没弹 → 改走常驻 input 兼容通道 */
+if (!input.__v963Arm) {
+  input.__v963Arm = 1;
+  setTimeout(function () {
+    if (input.__v963Got || !input.parentNode) return;
+    try { if (document.visibilityState !== 'visible' || !document.hasFocus()) return; } catch (eV) {}
+    try {
+      window.mochiFilePick({
+        id: 'mochi-modal-pick-v963', accept: o.accept || '',
+        onFiles: function (fs) {
+          var md = (typeof o.mode === 'function') ? o.mode() : null;
+          if (typeof o.onFiles === 'function') { try { o.onFiles(fs, md); } catch (eF) {} }
+        }
+      });
+    } catch (eFb) {}
+  }, 1200);
+}
 };
 input.onchange = function () {
+input.__v963Got = 1;
 var files = Array.prototype.slice.call(input.files || []);
 try { input.value = ''; } catch (e8) {} // 允许重选同一文件
 var mode = (typeof o.mode === 'function') ? o.mode() : null;
@@ -123940,11 +123960,16 @@ doImport(f);
 pills: [{ label: '完整备份（全部数据）', value: 'full' },
 { label: '仅聊天记录（全部桌面联系人）', value: 'chat' },
 { label: '取消', value: 'cancel' }],
+copyBtn: { label: '直接选择文件（兼容模式）', fn: function (c) {
+  try { if (c && c.close) c.close(); } catch (eC) {}
+  setTimeout(function () { try { pickImportFile(); } catch (eP) {} }, 30);
+} },
 staticText: '完整备份：按备份文件恢复全部数据（会覆盖本机现有数据，含设置 / 字卡 / 朋友圈 / 音乐等）。\n' +
 '仅聊天记录：只恢复备份里的聊天记录——全部桌面联系人（含默认桌面）与群聊，' +
 '消息里引用到的图片/语音一并恢复；设置、字卡、朋友圈、音乐一律不动。\n' +
 '两种都能读「导出数据」产生的备份文件；仅聊天记录还会识别单桌导出的聊天文件。\n' +
-'选文件时若弹出来的是相册，请在选择器里切到「文件／存储空间」再选——备份是 .json 文件。'
+'选文件时若弹出来的是相册，请在选择器里切到「文件／存储空间」再选——备份是 .json 文件。' +
+'\n点「开始导入」没弹出文件选择、或选了文件没反应时，改用左下角「直接选择文件（兼容模式）」。'
 });
 });
 }
@@ -139606,7 +139631,7 @@ html.tablet .page-slide.second .mini-card[data-card-bg="cal"]{height:auto;min-he
    因此 Edge / Redmi K70E 这类带地址栏的矮视口也成立，不再依赖上方剩余空间。 */
 .page-slide.second{position:relative;}
 .page-slide.second > .app-grid.p2-grid{
-  position:absolute;left:0;right:0;top:464px;
+  position:absolute;left:0;right:0;top:384px;
   margin:0;z-index:2;
 }
 </style>
@@ -139626,12 +139651,16 @@ html.tablet .page-slide.second .mini-card[data-card-bg="cal"]{height:auto;min-he
       if (!g1 || !g2) return;
       /* 第一页图标行相对第一页顶部的高度＝第二页图标行应处的相对高度 */
       var T = g1.getBoundingClientRect().top - s1.getBoundingClientRect().top;
+      /* v963：第二页 6 个图标整体上移 80px，避开底部组件遮挡（用户录屏实拍） */
+      var LIFT = 80;
+      T = T - LIFT;
       var sh = s2.getBoundingClientRect().height;
       if (!(sh > 0 && T > 0 && T < sh)) return;
       var tv = T.toFixed(1) + 'px';
       if (g2.style.top !== tv) g2.style.top = tv;
       /* 让弹性列的内容盒恰好 T 高：播放器固定、日历 flex:1 吃掉中间剩余 */
-      var pv = Math.max(0, sh - T).toFixed(1) + 'px';
+      /* 配平：内容盒高度保持与原版一致（sh - 原 T），不产生额外滚动 */
+      var pv = Math.max(0, sh - T - LIFT).toFixed(1) + 'px';
       if (s2.style.paddingBottom !== pv) s2.style.paddingBottom = pv;
     } catch (e) {}
   }
@@ -139807,6 +139836,72 @@ html.tablet .page-slide.second .mini-card[data-card-bg="cal"]{height:auto;min-he
   document.addEventListener('contact-switched', function () { setTimeout(once, 60); setTimeout(once, 600); });
 })();
 (function(){ if(window.__mochiLoaded) window.__mochiLoaded.push("v961.js"); })();
+</script>
+
+<script>
+/* v963：删掉第三页那句自定义文字「欧耶」小组件（用户直派）。
+   精确按文字内容匹配，只动 desk-texts 里含「欧耶」的条目与其布局占位，
+   其它自定义文字/倒计时/卡片一律不动。 */
+(function () {
+  'use strict';
+  var MARK = 'desk-text-v963';
+  function S() { try { return window.activeStore ? window.activeStore() : null; } catch (e) { return null; } }
+  function meta(s) { try { var a = JSON.parse(s.get('desk-texts') || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+  function clean() {
+    var s = S(); if (!s) return false;
+    var done = false;
+    try {
+      var a = meta(s);
+      var kill = {}, b = [];
+      a.forEach(function (m) {
+        var t = (m && m.text != null) ? String(m.text) : '';
+        if (t.indexOf('欧耶') >= 0) { if (m && m.id) kill[m.id] = 1; done = true; }
+        else b.push(m);
+      });
+      var ids = Object.keys(kill);
+      if (ids.length) {
+        s.set('desk-texts', JSON.stringify(b));
+        /* 布局存档里同步摘掉这些 id，避免 renderDeskTexts 再次按布局重建 */
+        try {
+          var lay = JSON.parse(s.get('desk-layout') || 'null');
+          if (Array.isArray(lay)) {
+            var ch = false;
+            for (var i = 0; i < lay.length; i++) {
+              if (!Array.isArray(lay[i])) continue;
+              var n = lay[i].filter(function (w) { return !(w in kill); });
+              if (n.length !== lay[i].length) { lay[i] = n; ch = true; }
+            }
+            if (ch) s.set('desk-layout', JSON.stringify(lay));
+          }
+        } catch (eL) {}
+        ids.forEach(function (id) {
+          var n = document.querySelector('[data-desk-text="' + id + '"]');
+          if (n && n.parentNode) n.parentNode.removeChild(n);
+        });
+        done = true;
+      }
+      /* 兜底：节点上直接写着「欧耶」但存档已丢的情况 */
+      try {
+        document.querySelectorAll('.desk-text-widget').forEach(function (n) {
+          if ((n.textContent || '').indexOf('欧耶') < 0) return;
+          if (n.parentNode) n.parentNode.removeChild(n);
+          done = true;
+        });
+      } catch (eN) {}
+      if (done) { try { s.set(MARK, '1'); } catch (eM) {} }
+    } catch (e) {}
+    return done;
+  }
+  window.__mochiDelOuye = clean;
+  function once() { try { if (S() && S().get(MARK) === '1') return; clean(); } catch (e) {} }
+  if (document.readyState === 'complete') once();
+  else window.addEventListener('load', once);
+  [60, 300, 900, 2000, 4000].forEach(function (t) { setTimeout(once, t); });
+  ['mochi-restore-done', 'mochi-fg-resume', 'contact-switched'].forEach(function (ev) {
+    document.addEventListener(ev, function () { setTimeout(once, 40); });
+  });
+})();
+(function(){ if(window.__mochiLoaded) window.__mochiLoaded.push("v963.js"); })();
 </script>
 </body>
 </html>
