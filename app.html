@@ -139662,6 +139662,22 @@ html.tablet .page-slide.second .mini-card[data-card-bg="cal"]{height:auto;min-he
 })();
 (function(){ if(window.__mochiLoaded) window.__mochiLoaded.push("v957.js"); })();
 </script>
+
+<style id="v958-css">
+/* v958-1：图二（第二页）日历整行删掉，任何分组/装修态都不再显示 */
+.page-slide.second > .mini-row[data-desk-widget="memo-row"],
+.page-slide.second .mini-card[data-card-bg="cal"]{display:none!important;}
+/* v958-2：播放器撤销 46px 下移，与第一页 deco / 第三页 p3apps 的 14px 顶部齐平 */
+.page-slide.second > #music-widget{margin-top:14px;}
+</style>
+
+<script>
+/* v958：加载标记；顺带触发一次 v957 绝对定位校准（CSS 改动后立刻生效） */
+(function(){
+  try { if (window.__mochiAlign957) window.__mochiAlign957(); } catch (e) {}
+  if (window.__mochiLoaded) window.__mochiLoaded.push("v958.js");
+})();
+</script>
 </body>
 </html>
 <!-- __MOCHI_EOF__ mvun297n -->
