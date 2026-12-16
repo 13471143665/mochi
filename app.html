@@ -16217,7 +16217,7 @@ html:not([data-theme="dark"]) .op-item.dragging{outline-color:rgba(0,0,0,.25)}
         <div class="np-modal-mask" data-tclose="1"></div>
         <div class="np-modal-card">
           <div class="np-modal-h">TA 也摘一句</div>
-          <div class="np-modal-desc">开着的时候，TA 每首歌按下面的概率抽一次，抽中了才偶尔摘一句发给你；歌词页开或关都不影响摘取，播放着就能随时摘。</div>
+          <div class="np-modal-desc">开着的时候，TA 每首歌按下面的概率抽一次，抽中了才偶尔摘一句发给你；歌词页开或关都不影响摘取，播放着就能随时摘。下面的字卡概率单独控制「专属字卡 → 歌词摘取」，与摘句互不绑定。</div>
           <!-- v951：概率改成可自己输入数字（0-100，0＝关闭） -->
           <div class="np-ta-chips np-ta-prob" id="npTaChips">
             <span class="np-ta-prob-lb">每首抽中</span>
@@ -16226,6 +16226,13 @@ html:not([data-theme="dark"]) .op-item.dragging{outline-color:rgba(0,0,0,.25)}
           </div>
           <div class="np-ta-count" id="npTaCount"><span>每首歌可摘</span><button type="button" data-tan="1" class="on">1 条</button><button type="button" data-tan="3">3 条</button><button type="button" data-tan="9">9 条</button></div>
           <div class="np-modal-note" id="npTaNote">现在：每首歌约 25% 会被抽中 · 抽中最多摘 1 句 · 没抽中不摘</div>
+          <!-- v954：字卡摘取独立概率，不与「他也摘一句」绑定 -->
+          <div class="np-ta-chips np-ta-prob" id="npCardChips">
+            <span class="np-ta-prob-lb">字卡每首抽中</span>
+            <input type="number" id="npCardProb" min="0" max="100" step="1" value="40" inputmode="numeric" aria-label="字卡摘取概率">
+            <span class="np-ta-prob-lb">%</span>
+          </div>
+          <div class="np-modal-note" id="npCardNote">字卡摘取单独抽签，没抽中的歌一句都不进字卡；抽中后按上面的 1/3/9 条档位摘。与「他也摘一句」互不绑定。</div>
           <div class="np-modal-btns">
             <button class="np-mb-pri" data-tact="now">现在摘一句</button>
             <button class="lite" data-tact="close">收起</button>
@@ -45830,6 +45837,7 @@ try { store.set('chat-unread', '0'); } catch (e) {}
 updateChatBadge();
 }
 function updateChatBadge() {
+if (window.__mochiMsgBubbleSync) { try { window.__mochiMsgBubbleSync(); } catch (e) {} }
 const n = chatUnread();
 if (window.setDeskBadge) { window.setDeskBadge('chat', n); return; }
 const badge = document.getElementById('chat-badge');
@@ -78337,6 +78345,9 @@ var taLast = 0;
 var TA_N = { 1: 1, 3: 3, 9: 9 };
 var taCount = 1;
 var TA_PICKED_KEY = 'yz-lrc-ta-picked';
+/* v954：字卡摘取与「他也摘一句」彻底分开——独立概率、独立每首抽签存档 */
+var CARD_SONG_KEY = 'yz-lrc-card-song';
+var cardProb = 40;
 /* v952（用户直派「不强制每首歌他都选歌词摘取」）：
    tick 每 600ms 就调一次 taChance/lyricCardChance，旧版每次都掷骰 → 一首歌被掷上百次，
    概率再低也几乎必然命中，等于每首歌都摘。改成「每首歌只抽一次」并落进存档：
@@ -78356,6 +78367,20 @@ function taSongDecision(m) {
 }
 function taSongHit(m) { try { return taSongDecision(m).hit === 1; } catch (e) { return false; } }
 function taSongReset() { try { var st = window.activeStore && window.activeStore(); if (st && st.remove) st.remove(TA_SONG_KEY); } catch (e) {} }
+/* v954：字卡摘取自己的「每首歌只抽一次」决策，绝不复用 TA_SONG_KEY / taSongHit / taProb */
+function cardSongDecision(m) {
+  var st = null;
+  try { st = window.activeStore && window.activeStore(); } catch (e) {}
+  var id = String(m && m.id != null ? m.id : '');
+  var o = null;
+  try { o = JSON.parse((st && st.get && st.get(CARD_SONG_KEY)) || 'null'); } catch (e) {}
+  if (o && o.id === id && (o.hit === 0 || o.hit === 1)) return o;
+  var d = { id: id, hit: (Math.random() * 100 < cardProb) ? 1 : 0 };
+  try { if (st && st.set) st.set(CARD_SONG_KEY, JSON.stringify(d)); } catch (e) {}
+  return d;
+}
+function cardSongHit(m) { try { return cardSongDecision(m).hit === 1; } catch (e) { return false; } }
+function cardSongReset() { try { var st = window.activeStore && window.activeStore(); if (st && st.remove) st.remove(CARD_SONG_KEY); } catch (e) {} }
 function taQuota() { return TA_N[taCount] || 1; }
 function taPickedMap() {
   try {
@@ -78396,10 +78421,12 @@ function taLoad() {
     /* v951：优先读自定义概率；旧档位存档自动迁移为对应数字 */
     if (o && typeof o.prob === 'number' && !isNaN(o.prob)) taProb = Math.max(0, Math.min(100, o.prob));
     else if (o && TA_P[o.mode] != null) taProb = TA_P[o.mode];
+    /* v954：字卡摘取独立概率（旧存档没有该字段时保持默认 40） */
+    if (o && typeof o.cardProb === 'number' && !isNaN(o.cardProb)) cardProb = Math.max(0, Math.min(100, o.cardProb));
   } catch (e) {}
 }
 function taSave() {
-  try { var st = window.activeStore && window.activeStore(); if (st && st.set) st.set('yz-lrc-ta', JSON.stringify({ mode: taMode, count: taCount, prob: taProb })); } catch (e) {}
+  try { var st = window.activeStore && window.activeStore(); if (st && st.set) st.set('yz-lrc-ta', JSON.stringify({ mode: taMode, count: taCount, prob: taProb, cardProb: cardProb })); } catch (e) {}
 }
 function taPick(exclude) {
   if (!ly.lines.length) return -1;
@@ -78460,17 +78487,21 @@ function taChance() {
    摘到也只加一条，不会把整首歌词都塞进字卡库。
    v953（用户直派「歌词字卡摘取改回去」）：回滚掉 v952 的每首一次抽签耦合，恢复这条
    独立的 40% 骰子链路；额度仍按 1/3/9 条档位，命中后一首歌只摘一次不重复塞卡。 */
-var LYRIC_CARD_P = 40;
+var LYRIC_CARD_P = 40;   /* v954：仅作为字卡摘取的默认概率，实际用独立可输入的 cardProb */
+/* v954（用户直派「不强制每首歌都选歌词摘取，不跟他也摘一句绑定，要独立回去」）：
+   字卡摘取彻底独立：只看自己的 cardProb 与自己的 cardSongHit；与 taProb、taSongHit、
+   TA_SONG_KEY 完全无关。每首歌只抽一次签，没抽中的歌整首一条都不进字卡（不再每 600ms
+   反复掷骰子）；抽中后才按 1/3/9 条档位摘 N 条，摘完这首只摘一次不重复塞卡。 */
 function lyricCardChance() {
   try {
-    if (taProb <= 0) return;          /* v951：概率输 0＝自动摘句与字卡摘取一起停 */
+    if (cardProb <= 0) return;        /* 字卡自己的 0＝关闭，不影响「他也摘一句」 */
     if (!P.playing()) return;
     var cur = P.current();
     if (!cur) return;
     if (ly.id !== cur.id || !ly.lines.length) return;
-    var quota = taQuota();
-    if ((cur.__lyCardPicked || 0) >= quota) return;   /* 同一首只掷一次骰子 */
-    if (Math.random() * 100 >= LYRIC_CARD_P) return;
+    if (!cardSongHit(cur)) return;     /* 独立每首一次抽签：没抽中整首不摘 */
+    var quota = taQuota();            /* 用户选定：抽中后仍按 1/3/9 档位摘 N 条 */
+    if ((cur.__lyCardPicked || 0) >= quota) return;
     if (typeof window.__ccLyricPick !== 'function') return;
     var ban = {}, added = 0;
     for (var t = 0; t < quota * 4 && added < quota; t++) {
@@ -78486,6 +78517,8 @@ function lyricCardChance() {
 function openTaPop() {
   var pi = $('npTaProb');
   if (pi) pi.value = taProb;   /* v951：打开时回填自定义概率 */
+  var ci = $('npCardProb');
+  if (ci) ci.value = cardProb;   /* v954：回填字卡摘取独立概率 */
   var chips = $('npTaChips');
   if (chips) Array.prototype.forEach.call(chips.querySelectorAll('button'), function (b) {
     b.classList.toggle('on', b.getAttribute('data-ta') === taMode);
@@ -78693,6 +78726,21 @@ function bind() {
     };
     probIn.addEventListener('change', commitTaProb);
     probIn.addEventListener('blur', commitTaProb);
+  }
+
+  /* v954：字卡摘取独立概率，输入即保存，改了让当前歌按新概率重抽 */
+  var cardProbIn = $('npCardProb');
+  if (cardProbIn && !cardProbIn.__cardProbBound) {
+    cardProbIn.__cardProbBound = 1;
+    var commitCardProb = function () {
+      var n = parseInt(cardProbIn.value, 10);
+      if (isNaN(n)) n = cardProb;
+      n = Math.max(0, Math.min(100, n));
+      cardProbIn.value = n; cardProb = n; taSave();
+      cardSongReset();
+    };
+    cardProbIn.addEventListener('change', commitCardProb);
+    cardProbIn.addEventListener('blur', commitCardProb);
   }
 
   /* 摘句概率面板 */
@@ -139285,6 +139333,71 @@ html:not([data-theme="dark"]) .op-sw-music{background:rgba(0,0,0,.035);border-co
 <style id="v953-css">/* v953：摘取与页面显隐脱钩，无新增样式 */</style>
 <script>/* v953：加载标记 */
 (function(){ if(window.__mochiLoaded) window.__mochiLoaded.push("v953.js"); })();
+</script>
+<div id="mochi-msg-bubble" hidden aria-label="TA 的新消息">
+  <div class="mmb-av" id="mmbAv"></div>
+  <span class="mmb-badge" id="mmbBadge">0</span>
+</div>
+<style id="v954-css">
+/* v954：他发消息后出现的圆形头像弹窗 + 右上角消息条数红点 */
+#mochi-msg-bubble{position:fixed;right:18px;bottom:calc(env(safe-area-inset-bottom,0px) + 88px);
+  width:56px;height:56px;z-index:96;border-radius:50%;background:#fff;
+  border:2px solid rgba(255,255,255,.92);box-shadow:0 6px 22px rgba(0,0,0,.22);
+  padding:0;display:flex;align-items:center;justify-content:center;cursor:pointer;
+  animation:mmbIn .28s ease;touch-action:manipulation}
+#mochi-msg-bubble[hidden]{display:none}
+@keyframes mmbIn{from{opacity:0;transform:scale(.7) translateY(10px)}to{opacity:1;transform:scale(1) translateY(0)}}
+#mochi-msg-bubble .mmb-av{width:100%;height:100%;border-radius:50%;overflow:hidden;
+  background:#f0f0f0;display:flex;align-items:center;justify-content:center;color:#999}
+#mochi-msg-bubble .mmb-av img{width:100%;height:100%;object-fit:cover;display:block}
+#mochi-msg-bubble .mmb-av svg{width:30px;height:30px;stroke:currentColor}
+#mochi-msg-bubble .mmb-badge{position:absolute;top:-4px;right:-4px;min-width:20px;height:20px;
+  padding:0 5px;box-sizing:border-box;border-radius:10px;background:#f0333c;color:#fff;
+  font-size:12px;font-weight:700;line-height:20px;text-align:center;
+  border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.2);white-space:nowrap}
+html[data-theme="dark"] #mochi-msg-bubble{background:#222;border-color:#3a3a3a}
+html[data-theme="dark"] #mochi-msg-bubble .mmb-av{background:#333;color:#aaa}
+html[data-theme="dark"] #mochi-msg-bubble .mmb-badge{border-color:#222}
+/* 字卡独立概率输入框沿用摘句概率框样式 */
+#npCardProb{width:88px;height:34px;border:1px solid #e6e6e6;background:#fff;border-radius:10px;
+  font-family:inherit;font-size:14px;color:#111;text-align:center;outline:none}
+#npCardProb:focus{border-color:#111}
+</style>
+<script>
+/* v954：圆形头像弹窗行为（右下角、来消息才出现、红点＝未读条数、点击进聊天） */
+(function(){
+  var el=document.getElementById('mochi-msg-bubble');
+  if(!el) return;
+  var av=document.getElementById('mmbAv'), badge=document.getElementById('mmbBadge');
+  function unread(){
+    try{ var st=window.activeStore&&window.activeStore();
+      return parseInt((st&&st.get&&st.get('chat-unread'))||'0',10)||0; }catch(e){ return 0; }
+  }
+  function chatVisible(){ var p=document.getElementById('page-chat'); return !!(p&&!p.hidden); }
+  function sync(){
+    try{
+      var n=unread();
+      var show=(n>0 && !chatVisible());
+      el.hidden=!show;
+      if(!show) return;
+      if(typeof window.fillAvatar==='function') window.fillAvatar(av,'cs-avatar-partner');
+      badge.textContent=n>99?'99+':String(n);
+      badge.hidden=false;
+    }catch(e){}
+  }
+  window.__mochiMsgBubbleSync=sync;
+  el.addEventListener('click',function(){
+    try{ el.hidden=true; if(typeof window.enterChat==='function') window.enterChat(); }catch(e){}
+  });
+  var pc=document.getElementById('page-chat');
+  if(pc&&typeof MutationObserver!=='undefined'){
+    new MutationObserver(sync).observe(pc,{attributes:true,attributeFilter:['hidden']});
+  }
+  document.addEventListener('visibilitychange',sync);
+  window.addEventListener('load',sync);
+  setTimeout(sync,1200);
+})();
+(function(){ if(window.__mochiLoaded) window.__mochiLoaded.push("v954.js"); })();
 </script>
 </body>
 </html>
