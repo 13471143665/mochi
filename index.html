@@ -1,5 +1,7 @@
 <!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><meta name="theme-color" content="#1c1a17"><meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"><meta http-equiv="Pragma" content="no-cache"><title>齊陳家</title><link rel="manifest" href="manifest.webmanifest"><link rel="icon" type="image/png" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><style>html,body{margin:0;padding:0;width:100%;height:100%;background:#1c1a17}#ld{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:#9a8f80;font:14px/1.6 system-ui,-apple-system,sans-serif;letter-spacing:.2em}#bar{width:56%;max-width:260px;height:3px;border-radius:3px;background:#2e2a25;overflow:hidden}#fill{height:100%;width:0;background:#9a8f80;transition:width .2s}</style></head><body><div id="ld"><div id="txt">加 载 中 …</div><div id="bar"><div id="fill"></div></div></div><script>if('serviceWorker' in navigator){try{navigator.serviceWorker.register('sw.js').catch(function(){})}catch(e){}}(function(){
-/* v960：撤销 v959 —— 第二页新增的备忘录/阅读器/收藏三个图标与点击转发功能一并删除，
+/* v961：自愈恢复桌面第二页「备忘录/阅读室/纪念」三个图标（清隐藏列表、修图标顺序存档、搬回第二页），
+   干净存档不动布局，只在存档被打乱时一次性修复；v960 起删除的 v959 三个新图标不再回来；
+   v960：撤销 v959 —— 第二页新增的备忘录/阅读器/收藏三个图标与点击转发功能一并删除，
    恢复 3 列 2 行 6 图标、图标行顶边与第一页齐平，v958 的日历隐藏与播放器齐平不变；
    v959：第二页补上备忘录/阅读器/收藏三个图标与功能，图标区 3 列 3 行且底边与第一页齐平；
    v958：第二页日历删掉；播放器撤销下移一格、回到与左右两页顶部组件同一高度；
@@ -24,7 +26,7 @@
    改用 TextDecoder 流式解码（正确处理跨块 UTF-8 汉字）；并把 8MB 一次性
    document.write 改成同步分批写入，降低手机浏览器内存峰值。
    三通道：本站 → jsDelivr → statically；15 秒无数据自动换线 */
-var V='v960';
+var V='v961';
 var sources=[
   function(p){ return new URL('.',location.href).href+'parts/'+V+'/'+p; },
   function(p){ return 'https://cdn.jsdelivr.net/gh/13471143665/mochi@main/parts/'+V+'/'+p; },
@@ -32,7 +34,7 @@ var sources=[
 ];
 var txt=document.getElementById('txt'),fill=document.getElementById('fill');
 function setT(s){ try{ txt.textContent=s; }catch(e){} }
-var TOTAL=8097049, loaded=0;
+var TOTAL=8103598, loaded=0;
 function show(cur,got,len){
   var pct=Math.min(99,Math.round((loaded+got)/TOTAL*100));
   setT('加 载 中 '+pct+'%');

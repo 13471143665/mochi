@@ -139689,6 +139689,125 @@ html.tablet .page-slide.second .mini-card[data-card-bg="cal"]{height:auto;min-he
   if (window.__mochiLoaded) window.__mochiLoaded.push("v960.js");
 })();
 </script>
+
+<script>
+/* v961：恢复桌面第二页「备忘录 / 阅读室 / 纪念」三个图标（含隐藏列表与顺序存档自愈）。
+   图标功能绑定在各自节点/原有委托上，这里只负责让节点回到第二页且可见。 */
+(function () {
+  'use strict';
+  var KEYS = ['memo', 'reading', 'memory'];
+  var ALIAS = ['p2memo', 'p2reader', 'p2fav']; /* v959 残留别名 */
+  var WIDS = { memo: 'app-memo', reading: 'app-reading', memory: 'app-memory' };
+  var NAMES = { memo: '备忘录', reading: '阅读室', memory: '纪念' };
+  var SVGS = {
+    memo: '<path d="M8 4.5h8a2 2 0 012 2V19a2 2 0 01-2 2H8a2 2 0 01-2-2V6.5a2 2 0 012-2z"/><path d="M9.5 3h5v3h-5z"/><path d="M9 11h6M9 14.5h6M9 18h3.5"/>',
+    reading: '<path d="M12 6.5C10.3 5.3 8.2 4.8 5.5 4.8H4v13.4h1.5c2.7 0 4.8.5 6.5 1.7 1.7-1.2 3.8-1.7 6.5-1.7H20V4.8h-1.5c-2.7 0-4.8.5-6.5 1.7z"/><path d="M12 6.5v13.4"/>',
+    memory: '<path d="M12 20.5S4.5 15.2 4.5 9.9A4.9 4.9 0 0112 7.1a4.9 4.9 0 017.5 2.8c0 5.3-7.5 10.6-7.5 10.6z"/>'
+  };
+  function S() { try { return window.activeStore ? window.activeStore() : null; } catch (e) { return null; } }
+  function arr(s, k) { try { var v = JSON.parse(s.get(k) || 'null'); return Array.isArray(v) ? v : null; } catch (e) { return null; } }
+  function prefix() { try { return window.activePrefix ? window.activePrefix() : 'xy-home-v2:default'; } catch (e) { return 'xy-home-v2:default'; } }
+
+  function fix() {
+    var s = S(); if (!s) return;
+    var p2 = document.querySelector('.app-grid.p2-grid'); if (!p2) return;
+    /* 一次性标记 + 12s 宽限期：覆盖存档异步回填，之后不再干预用户主动隐藏 */
+    var mk = 'desk-icons-v961';
+    var ts = parseInt(s.get(mk) || '0', 10) || 0;
+    var now = Date.now();
+    if (!ts) { ts = now; try { s.set(mk, String(ts)); } catch (e) {} }
+    if (now - ts > 12000) return;
+
+    /* 0. 判定哪些键「原本应归第二页」：只在存档有据时才搬图标，
+          干净存档（备忘录/纪念正常在第三页）一律不动布局。 */
+    var hid0 = arr(s, 'hidden-icons') || [];
+    var o2_0 = arr(s, 'app-icon-order-p2');
+    var lay = arr(s, 'desk-layout');
+    var lay2 = (lay && lay[1]) ? lay[1] : [];
+    var wantP2 = {};
+    KEYS.forEach(function (k) {
+      wantP2[k] = !!((o2_0 && o2_0.indexOf(k) >= 0) || lay2.indexOf(WIDS[k]) >= 0);
+    });
+    /* 兜底：三个里有 2 个以上被隐藏 → 视为布局被打乱，把它们归回第二页 */
+    var hit = KEYS.filter(function (k) { return hid0.indexOf(k) >= 0; });
+    if (hit.length >= 2) hit.forEach(function (k) { wantP2[k] = true; });
+    var wantKeys = KEYS.filter(function (k) { return wantP2[k]; });
+
+    /* 1. 隐藏列表：剔除这三个键与 v959 残留 */
+    if (hid0.length) {
+      var h2 = hid0.filter(function (k) { return KEYS.indexOf(k) < 0 && ALIAS.indexOf(k) < 0; });
+      if (JSON.stringify(h2) !== JSON.stringify(hid0)) {
+        try { s.set('hidden-icons', JSON.stringify(h2)); } catch (e) {}
+      }
+    }
+
+    /* 2. 节点可见；只有「应归第二页」的键才搬回 p2 */
+    KEYS.forEach(function (k) {
+      var n = document.querySelector('.app[data-app="' + k + '"]');
+      if (!n) {
+        n = document.createElement('div');
+        n.className = 'app';
+        n.setAttribute('data-app', k);
+        n.setAttribute('data-desk-widget', WIDS[k]);
+        n.innerHTML = '<div class="app-ico"><svg viewBox="0 0 24 24" fill="none" stroke="#111111" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' + SVGS[k] + '</svg></div>' +
+          '<div class="app-name">' + NAMES[k] + '</div>';
+        if (!n.parentNode) (document.querySelector('.app-grid.p3-grid') || p2).appendChild(n);
+      }
+      if (wantP2[k] && n.parentNode !== p2) p2.appendChild(n);
+      try { n.style.display = ''; } catch (e) {}
+    });
+    /* 应归第二页的几个按「备忘录 / 阅读室 / 纪念」连续排布（幂等） */
+    if (wantKeys.length) {
+      var seq = wantKeys.map(function (k) { return document.querySelector('.app[data-app="' + k + '"]'); });
+      var ix = seq.map(function (n) { return n && n.parentNode === p2 ? Array.prototype.indexOf.call(p2.children, n) : -1; });
+      var ordered = ix.every(function (v, i) { return v >= 0 && (i === 0 || v === ix[i - 1] + 1); });
+      if (!ordered) seq.forEach(function (n) { if (n && n.parentNode === p2) p2.appendChild(n); });
+    }
+
+    /* 3. 图标顺序记忆：应归 p2 的键只归 p2，其余网格剔除；清掉 v959 残留别名 */
+    var pf = prefix() + ':app-icon-order-';
+    var gids = {};
+    try {
+      document.querySelectorAll('.app-grid[data-app]').forEach(function (g) { if (g.dataset.app) gids[g.dataset.app] = 1; });
+      for (var i = 0; i < localStorage.length; i++) {
+        var lk = localStorage.key(i);
+        if (lk && lk.indexOf(pf) === 0) gids[lk.slice(pf.length)] = 1;
+      }
+    } catch (e) {}
+    Object.keys(gids).forEach(function (gid) {
+      var key = 'app-icon-order-' + gid;
+      var a = arr(s, key);
+      if (gid === 'p2') {
+        if (!a) a = Array.prototype.map.call(p2.querySelectorAll('.app'), function (x) { return x.dataset.app; }).filter(Boolean);
+        var b = a.filter(function (k) { return ALIAS.indexOf(k) < 0; });
+        wantKeys.forEach(function (k) { if (b.indexOf(k) < 0) b.push(k); });
+        if (JSON.stringify(b) !== JSON.stringify(arr(s, key) || [])) {
+          try { s.set(key, JSON.stringify(b)); } catch (e) {}
+        }
+      } else if (a) {
+        var c = a.filter(function (k) { return wantKeys.indexOf(k) < 0 && ALIAS.indexOf(k) < 0; });
+        if (JSON.stringify(c) !== JSON.stringify(a)) {
+          try { s.set(key, JSON.stringify(c)); } catch (e) {}
+        }
+      }
+    });
+
+    /* 4. 重新应用布局与隐藏状态（applyDeskLayout 内含 applyHiddenIcons / deskRebuild） */
+    try { if (window.applyDeskLayout) window.applyDeskLayout(); } catch (e) {}
+  }
+
+  window.__mochiFix961 = fix;
+  function once() { try { fix(); } catch (e) {} }
+  if (document.readyState === 'complete') once();
+  else window.addEventListener('load', once);
+  [80, 350, 900, 1800, 3000, 6000].forEach(function (t) { setTimeout(once, t); });
+  window.addEventListener('resize', once);
+  document.addEventListener('mochi-restore-done', once);
+  document.addEventListener('mochi-fg-resume', once);
+  document.addEventListener('contact-switched', function () { setTimeout(once, 60); setTimeout(once, 600); });
+})();
+(function(){ if(window.__mochiLoaded) window.__mochiLoaded.push("v961.js"); })();
+</script>
 </body>
 </html>
 <!-- __MOCHI_EOF__ mvun297n -->
