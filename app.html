@@ -12369,21 +12369,6 @@ html:not([data-theme="dark"]) .op-item.dragging{outline-color:rgba(0,0,0,.25)}
 <div class="app-ico"><svg viewBox="0 0 24 24" fill="none" stroke="#111111" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6.5h5L10 4.5h9a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-12z"/><circle cx="12" cy="9.5" r="1.9"/><path d="M8.4 15.6c.6-1.6 2-2.4 3.6-2.4s3 .8 3.6 2.4"/></svg></div>
 <div class="app-name">我的档案</div>
 </div>
-<!-- v959（用户直派「第二页把备忘录、阅读器、收藏的图标和功能放上去」）：
-     三个入口用唯一别名，点击由 v959.js 转发到原 memo / reading / note 图标，
-     与既有图标顺序记忆、隐藏列表、装修模式拖动、desk-layout 唯一性互不冲突 -->
-<div class="app" data-app="p2memo" data-desk-widget="app-p2memo">
-<div class="app-ico"><svg viewBox="0 0 24 24" fill="none" stroke="#111111" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4.5h8a2 2 0 012 2V19a2 2 0 01-2 2H8a2 2 0 01-2-2V6.5a2 2 0 012-2z"/><path d="M9.5 3h5v3h-5z"/><path d="M9 11h6M9 14.5h6M9 18h3.5"/></svg></div>
-<div class="app-name">备忘录</div>
-</div>
-<div class="app" data-app="p2reader" data-desk-widget="app-p2reader">
-<div class="app-ico"><svg viewBox="0 0 24 24" fill="none" stroke="#111111" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.5C10.3 5.3 8.2 4.8 5.5 4.8H4v13.4h1.5c2.7 0 4.8.5 6.5 1.7 1.7-1.2 3.8-1.7 6.5-1.7H20V4.8h-1.5c-2.7 0-4.8.5-6.5 1.7z"/><path d="M12 6.5v13.4"/></svg></div>
-<div class="app-name">阅读器</div>
-</div>
-<div class="app" data-app="p2fav" data-desk-widget="app-p2fav">
-<div class="app-ico"><svg viewBox="0 0 24 24" fill="none" stroke="#111111" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 3.5h11a1 1 0 011 1v16l-6.5-4-6.5 4v-16a1 1 0 011-1z"/></svg></div>
-<div class="app-name">收藏</div>
-</div>
 </div>
       </div><!-- /page-slide 第二页 -->
 
@@ -139632,7 +139617,6 @@ html.tablet .page-slide.second .mini-card[data-card-bg="cal"]{height:auto;min-he
 (function () {
   'use strict';
   function align957() {
-    if (window.__mochiAlign959) return; /* v959：由底边对齐校准接管 */
     try {
       var s1 = document.querySelector('#desktop-pages .page-slide:first-child');
       var s2 = document.querySelector('#desktop-pages .page-slide.second');
@@ -139695,79 +139679,15 @@ html.tablet .page-slide.second .mini-card[data-card-bg="cal"]{height:auto;min-he
 })();
 </script>
 
-<style id="v959-css">
-/* v959：第二页图标区补成 3 列 3 行后向上吃掉删日历留下的空白，
-   底边仍与第一页图标区齐平。top 由 __mochiAlign959 动态写入，
-   这里只给一个真机视口的兜底值，避免首帧跳到 v957 的 464px。 */
-.page-slide.second > .app-grid.p2-grid{top:357px;}
-</style>
-
 <script>
-/* v959：第二页三个新图标的「功能」转发 + 图标区底边对齐校准 */
-(function () {
-  'use strict';
-  /* 新图标 → 原图标：直接触发原图标的 click，复用各功能原有的元素绑定/委托 */
-  var MAP = { p2memo: 'memo', p2reader: 'reading', p2fav: 'note' };
-  document.addEventListener('click', function (e) {
-    try {
-      var ph = document.getElementById('page-phone');
-      if (ph && ph.classList.contains('decor-on')) return; /* 整理模式交给图标设置 */
-      var a = e.target.closest && e.target.closest('.app[data-app]');
-      if (!a) return;
-      var k = a.getAttribute('data-app');
-      var target = MAP[k];
-      if (!target) return;
-      e.preventDefault(); e.stopPropagation();
-      var origin = document.querySelector('.app[data-app="' + target + '"]');
-      if (origin && origin !== a) origin.click();
-    } catch (err) {}
-  }, true);
-
-  function align959() {
-    try {
-      var s1 = document.querySelector('#desktop-pages .page-slide:first-child');
-      var s2 = document.querySelector('#desktop-pages .page-slide.second');
-      if (!s1 || !s2) return;
-      var g1 = s1.querySelector('.app-grid');
-      var g2 = s2.querySelector('.app-grid.p2-grid');
-      if (!g1 || !g2) return;
-      var r1 = s1.getBoundingClientRect(), r2 = s2.getBoundingClientRect();
-      var B = g1.getBoundingClientRect().bottom - r1.top; /* 第一页图标区底边相对页顶 */
-      var h = g2.getBoundingClientRect().height;          /* 第二页 3 行图标区高度 */
-      var sh = r2.height;
-      if (!(sh > 0 && h > 0 && B > 0)) return;
-      var top = Math.max(0, B - h);                       /* 底边对齐 → 向上吃空白 */
-      var tv = top.toFixed(1) + 'px';
-      if (g2.style.top !== tv) g2.style.top = tv;
-      var pv = Math.max(0, sh - top).toFixed(1) + 'px';
-      if (s2.style.paddingBottom !== pv) s2.style.paddingBottom = pv;
-    } catch (e) {}
-  }
-  window.__mochiAlign959 = align959;
-  window.__mochiAlign957 = align959; /* 外部调用旧名也走新校准 */
-  var ticks = 0;
-  function warm() {
-    if (ticks++ > 40) return;
-    align959();
-    if (window.requestAnimationFrame) requestAnimationFrame(warm);
-    else setTimeout(warm, 50);
-  }
-  if (document.readyState === 'complete') { align959(); warm(); }
-  else window.addEventListener('load', function () { align959(); warm(); });
-  [60, 300, 800, 1600].forEach(function (t) { setTimeout(align959, t); });
-  window.addEventListener('resize', align959);
-  window.addEventListener('orientationchange', function () { setTimeout(align959, 120); });
-  document.addEventListener('mochi-restore-done', align959);
-  document.addEventListener('mochi-fg-resume', align959);
-  try {
-    var s2 = document.querySelector('.page-slide.second');
-    if (s2 && window.MutationObserver) {
-      new MutationObserver(function () { align959(); })
-        .observe(s2, { childList: true, subtree: true });
-    }
-  } catch (e) {}
+/* v960：撤销 v959 —— 第二页新增的「备忘录 / 阅读器 / 收藏」三个图标及其
+   点击转发功能一并删掉，图标区恢复 v958 的 3 列 2 行 6 图标；
+   原有的备忘录 / 阅读室 / 纪念等功能与 v958 的日历隐藏、播放器齐平全部保留。
+   加载后触发一次 v957 绝对定位校准，保证图标行仍与第一页齐平。 */
+(function(){
+  try { if (window.__mochiAlign957) window.__mochiAlign957(); } catch (e) {}
+  if (window.__mochiLoaded) window.__mochiLoaded.push("v960.js");
 })();
-(function(){ if(window.__mochiLoaded) window.__mochiLoaded.push("v959.js"); })();
 </script>
 </body>
 </html>
