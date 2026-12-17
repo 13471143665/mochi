@@ -1,4 +1,17 @@
-; savePokePref(); renderPokeCard(); }
+ closePokeCard() {
+if (pokeCard) pokeCard.hidden = true;
+}
+pokeTabPub.addEventListener('click', (e) => {
+e.stopPropagation();
+if (pokeMode !== 'public') { pokeMode = 'public'; savePokePref(); renderPokeCard(); }
+});
+pokeTabTa.addEventListener('click', (e) => {
+e.stopPropagation();
+if (pokeMode !== 'ta') { pokeMode = 'ta'; savePokePref(); renderPokeCard(); }
+});
+pokeTabMine.addEventListener('click', (e) => {
+e.stopPropagation();
+if (pokeMode !== 'mine') { pokeMode = 'mine'; savePokePref(); renderPokeCard(); }
 });
 function pokeNewGroupAction() {
 window.openModal('新建拍一拍分组（当前为「' + pokeTabLabel(pokeMode) + '」）', '', (v) => {
@@ -55496,23 +55509,4 @@ return true;
 return false;
 }
 window.giftBoxAttachReply = function (boxId, who, text, cid) {
-try { return boxAttachReply(cid || (window.__activeCid || 'default'), boxId, who, text); } catch (e) { return false; }
-};
-function boxMarkClaimed(cid, boxId) {
-if (!boxId) return false;
-const s = boxStoreFor(cid);
-let box = [];
-try { box = JSON.parse(s.get(BOX_KEY) || '[]'); } catch (e) { box = []; }
-if (!Array.isArray(box)) return false;
-for (let i = 0; i < box.length; i++) {
-const it = box[i];
-if (it && it.id === boxId) {
-it.claimed = 1;
-try { s.set(BOX_KEY, JSON.stringify(box)); } catch (e2) {}
-boxMetaInvalidate();
-return true;
-}
-}
-return false;
-}
-window
+try { return boxAttachReply(cid || (window.__activeCid || 'default'), boxId, who, text)
