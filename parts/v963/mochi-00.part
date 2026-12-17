@@ -1595,7 +1595,7 @@ overflow:hidden; cursor:pointer; background:rgba(0,0,0,.04);
 box-shadow:0 4px 14px rgba(0,0,0,.06);
 }
 .desk-text-widget {
-position:relative; margin:14px 0; padding:14px 16px; text-align:center;
+margin:14px 0; padding:14px 16px; text-align:center;
 background:var(--widget-bg,#fff); opacity:var(--widget-opacity,1);
 box-shadow:0 4px 14px rgba(0,0,0,.06); cursor:pointer;
 }
@@ -1614,14 +1614,6 @@ content:'点我换图 · 删除'; position:absolute; left:0; right:0; bottom:0;
 padding:6px; text-align:center; font-size:11px; color:#fff;
 background:linear-gradient(transparent, rgba(0,0,0,.6));
 pointer-events:none;
-}
-/* v964：文字（自定义一句话）组件也像图片组件一样，装修模式显示「点我换字 · 删除」 */
-.decor-on .desk-text-widget::after {
-content:'点我换字 · 删除'; position:absolute; left:0; right:0; bottom:0;
-padding:6px; text-align:center; font-size:11px; color:#fff;
-background:linear-gradient(transparent, rgba(0,0,0,.6));
-pointer-events:none;
-border-radius:0 0 var(--desk-card-radius,20px) var(--desk-card-radius,20px);
 }
 .desk-image-viewer {
 position:fixed; inset:0; z-index:10000;
@@ -44288,4 +44280,17 @@ const editable = pokeMode === 'mine' && cur.key !== '__preset' && cur.user;
 pokeList.appendChild(pokeCardEl(c, editable ? { editable: true, groupKey: cur.key, idx: i } : null));
 });
 }
-function
+function closePokeCard() {
+if (pokeCard) pokeCard.hidden = true;
+}
+pokeTabPub.addEventListener('click', (e) => {
+e.stopPropagation();
+if (pokeMode !== 'public') { pokeMode = 'public'; savePokePref(); renderPokeCard(); }
+});
+pokeTabTa.addEventListener('click', (e) => {
+e.stopPropagation();
+if (pokeMode !== 'ta') { pokeMode = 'ta'; savePokePref(); renderPokeCard(); }
+});
+pokeTabMine.addEventListener('click', (e) => {
+e.stopPropagation();
+if (pokeMode !== 'mine') { pokeMode = 'mine'
