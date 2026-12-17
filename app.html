@@ -733,7 +733,7 @@ html:not(.ios-pwa-standalone), html:not(.ios-pwa-standalone) body { overflow:hid
 box-sizing:border-box;
 width:100%; height:100vh;   /* v92d：100vw→100%，修复 Edge 手机版可视宽度小于 100vw 导致整页被挤偏 */
 border-radius:0; box-shadow:none;
-padding:0 calc(18px + var(--mochi-side-adj,0px)) 18px;
+padding:0 var(--mochi-side-adj,0px) 18px;
 }
 @supports (height: 100dvh) { .phone { height:100svh; height:100dvh; } }
 .statusbar {
@@ -747,7 +747,7 @@ html.force-mobile .phone {
 box-sizing:border-box;
 width:100%; height:100vh;   /* v92d：100vw→100%，修复 Edge 手机版可视宽度小于 100vw 导致整页被挤偏 */
 border-radius:0; box-shadow:none;
-padding:0 calc(18px + var(--mochi-side-adj,0px)) 18px;
+padding:0 var(--mochi-side-adj,0px) 18px;
 }
 @supports (height: 100dvh) { html.force-mobile .phone { height:100svh; height:100dvh; } }
 html.force-mobile .statusbar {
@@ -776,14 +776,14 @@ html.force-mobile .mail-item { -webkit-tap-highlight-color:transparent; }
 .fs-active .phone, .fs-css-active .phone {
 width:100%; height:100vh;   /* v92d：100vw→100%，修复 Edge 手机版可视宽度小于 100vw 导致整页被挤偏 */
 max-width:none; border-radius:0; box-shadow:none;
-padding:0 calc(18px + var(--mochi-side-adj,0px)) 18px;
+padding:0 var(--mochi-side-adj,0px) 18px;
 }
 @supports (height: 100dvh) { .fs-active .phone, .fs-css-active .phone { height:100svh; height:100dvh; } }
 @media (display-mode: fullscreen) {
 .phone {
 width:100%; height:100vh;   /* v92d：100vw→100%，修复 Edge 手机版可视宽度小于 100vw 导致整页被挤偏 */
 max-width:none; border-radius:0; box-shadow:none;
-padding:0 calc(18px + var(--mochi-side-adj,0px)) 18px;
+padding:0 var(--mochi-side-adj,0px) 18px;
 }
 @supports (height: 100dvh) { .phone { height:100svh; height:100dvh; } }
 }
@@ -879,7 +879,7 @@ html.tablet .phone {
 width:100vw; max-width:none; flex-shrink:0;
 height:100vh;
 border-radius:0; box-shadow:none;
-padding:0 calc(18px + var(--mochi-side-adj,0px)) 18px;
+padding:0 var(--mochi-side-adj,0px) 18px;
 }
 @supports (height: 100dvh) { html.tablet .phone { height:100svh; height:100dvh; } }
 html.tablet .phone.no-statusbar { padding:0; }
@@ -27175,6 +27175,7 @@ overscroll-behavior:none;
 }
 * { -webkit-text-size-adjust:none; text-size-adjust:100%; }
 body { height:100vh; padding:24px; box-sizing:border-box; margin:0; }
+@media (max-width:900px) { body { padding:0; } }
 @supports (height: 100dvh) { body { height:100dvh; } }
 html { margin:0; padding:0; }
 .splash {
