@@ -1595,7 +1595,7 @@ overflow:hidden; cursor:pointer; background:rgba(0,0,0,.04);
 box-shadow:0 4px 14px rgba(0,0,0,.06);
 }
 .desk-text-widget {
-position:relative; margin:14px 0; padding:14px 16px; text-align:center;
+margin:14px 0; padding:14px 16px; text-align:center;
 background:var(--widget-bg,#fff); opacity:var(--widget-opacity,1);
 box-shadow:0 4px 14px rgba(0,0,0,.06); cursor:pointer;
 }
@@ -1614,14 +1614,6 @@ content:'点我换图 · 删除'; position:absolute; left:0; right:0; bottom:0;
 padding:6px; text-align:center; font-size:11px; color:#fff;
 background:linear-gradient(transparent, rgba(0,0,0,.6));
 pointer-events:none;
-}
-/* v964：文字（自定义一句话）组件也像图片组件一样，装修模式显示「点我换字 · 删除」 */
-.decor-on .desk-text-widget::after {
-content:'点我换字 · 删除'; position:absolute; left:0; right:0; bottom:0;
-padding:6px; text-align:center; font-size:11px; color:#fff;
-background:linear-gradient(transparent, rgba(0,0,0,.6));
-pointer-events:none;
-border-radius:0 0 var(--desk-card-radius,20px) var(--desk-card-radius,20px);
 }
 .desk-image-viewer {
 position:fixed; inset:0; z-index:10000;
@@ -117899,40 +117891,13 @@ const r = new FileReader();
 r.onload = () => {
 rd.text = String(r.result || '');
 if (rd.text !== '') { rd.err = null; done('reader-ok'); }
-else readViaChunks(); /* v964：整块读空→改分块 slice 再试一次 */
+else done(rd.err ? 'unreadable' : 'reader-empty');
 };
 r.onerror = () => {
 if (!rd.err) rd.err = new Error('读取失败：FileReader 无法读出文件内容');
-readViaChunks();
+done('unreadable');
 };
-try { r.readAsText(file, 'utf-8'); } catch (e) { rd.err = e; readViaChunks(); }
-}
-/* v964：第三条腿——按 8MB 分块 slice 读取再拼接，绕开「一次读整个大文件」的内存/长度上限。
-   UTF-8 汉字可能跨块，用 TextDecoder 流式解码，结尾再 flush 一次。 */
-function readViaChunks() {
-try {
-if (!file || typeof file.slice !== 'function' || !(file.size > 0)) { done(rd.err ? 'unreadable' : 'reader-empty'); return; }
-if (typeof TextDecoder === 'undefined') { done(rd.err ? 'unreadable' : 'reader-empty'); return; }
-var CH = 8 * 1048576, off = 0, parts = [], dec = new TextDecoder('utf-8');
-function step() {
-if (off >= file.size) {
-try { parts.push(dec.decode()); } catch (e) {}
-rd.text = parts.join('');
-if (rd.text !== '') { rd.err = null; done('chunks-ok'); }
-else done(rd.err ? 'unreadable' : 'reader-empty');
-return;
-}
-var blob = file.slice(off, Math.min(off + CH, file.size));
-var fr = new FileReader();
-fr.onload = function () {
-try { parts.push(dec.decode(new Uint8Array(fr.result), { stream: true })); } catch (e) { rd.err = rd.err || e; }
-off += CH; step();
-};
-fr.onerror = function () { if (!rd.err) rd.err = new Error('分块读取失败'); off += CH; step(); };
-try { fr.readAsArrayBuffer(blob); } catch (e) { rd.err = rd.err || e; off += CH; step(); }
-}
-step();
-} catch (e) { rd.err = rd.err || e; done('unreadable'); }
+r.readAsText(file, 'utf-8');
 }
 });
 }
@@ -118822,26 +118787,6 @@ if (v !== undefined && v !== null) return { v: v };
 return info.ambiguous ? { unknown: true } : { none: true };
 }
 async function doImport(file) {
-/* v964：超大备份前置拦截——手机浏览器无法把几百 MB 一次读成字符串再 JSON.parse，
-   与其读空后误导用户「传输不完整」，不如先按体积明确引导重导一份小备份。 */
-var __sz = (file && file.size) || 0;
-if (__sz > 320 * 1048576) {
-impHide();
-impLog('fail:huge-precheck size=' + __sz);
-var __mb = (Math.round(__sz / 1048576)) + ' MB';
-if (window.openModal) {
-window.openModal('这份备份太大，手机读不进去', '', function () {}, {
-noInput: true, okText: '知道了', big: true,
-staticText: '这份备份有 ' + __mb + '，超过手机浏览器一次能读入的上限——文件本身没坏，是体积太大。\n' +
-'本机数据没有被改动。\n' +
-'请在【原来的设备】重新导出：设置 → 通用 → 导出数据 → 选「不含音乐文件」或「只备份文字」，会小很多。\n' +
-'把新导出的小文件用数据线 / 云盘传到这台手机再导入（别用微信，会压缩改名）。'
-});
-} else {
-toast('备份有 ' + __mb + ' 太大，请回原设备改选「不含音乐文件」或「只备份文字」重新导出');
-}
-return;
-}
 impShow('正在读取数据文件…', '大备份（上百 MB）解析需要几秒，请稍候', null);
 let data;
 try {
@@ -118869,15 +118814,10 @@ return;
 }
 if (/读空|读取失败/i.test(msg)) {
 impLog('fail:empty-read');
-var __s2 = (file && file.size) || 0;
-var __bigTip = __s2 > 80 * 1048576
-? '这份文件有 ' + (Math.round(__s2 / 1048576)) + ' MB，偏大：请在原设备重新导出时选「不含音乐文件」或「只备份文字」，生成小文件再传过来。\n'
-: '';
 if (window.openModal) {
 window.openModal('没有从这份文件读出内容', '', function () {}, {
 noInput: true, okText: '知道了', big: true,
 staticText: '原因：' + msg + '\n\n浏览器从你选的文件里一个字都没读到（多半是传输/下载不完整，或选到了还没写完的空文件）。\n' +
-__bigTip +
 '本机数据没有被改动。\n请回到原设备重新「导出数据」，用云盘/数据线完整传到这台设备（微信发送会压缩改名，容易传坏），再选新文件导入。'
 });
 } else {
@@ -133749,12 +133689,15 @@ if (window.__mochiLoaded) window.__mochiLoaded.push("mobile-adapt.js");
 })();
 </script>
 <script>/* inline: desk-icons-v81.js */
-/* v81：桌面第一页图标——① 四象限
+/* v81：桌面图标——① 四象限（v965：自第一页移到第三页）
    （v92r：阅读室图标 read2 已下架；v93c：心讯功能与图标整体下架）
    v937（用户直派「把世界感知左边的日历图标删掉」）：cal1 是 v81 注入的重复
    日历入口（空白方框、无内部日程线），已彻底下架——不再注入、清残留节点、
    剔除布局记忆。第三页正式的 data-app="calendar" 日历（方框内带三条日程
    短横线）保持不动，日历功能完全不受影响。
+   v965（用户直派「四象限图标放到第三页」）：四象限图标注入目标自第一页
+   .app-grid[data-app="main"] 改为第三页 .app-grid[data-app="p3"]，
+   并清理第一页可能残留的旧图标节点。
    key 说明：qd 复用既有点击监听。 */
 (function () {
 try {
@@ -133785,7 +133728,9 @@ try {
       if (_st) { var _h = []; try { _h = JSON.parse(_st.get('hidden-icons') || '[]'); } catch (eH0) { _h = []; }
         if (Array.isArray(_h) && _h.indexOf('cal1') >= 0) { _st.set('hidden-icons', JSON.stringify(_h.filter(function (x) { return x !== 'cal1'; }))); } }
     } catch (eCal1H) {}
-    var grid = document.querySelector('.app-grid[data-app="main"]');
+    /* v965：四象限图标自第一页移到第三页——先清理第一页可能残留的旧图标 */
+    document.querySelectorAll('.app-grid[data-app="main"] .app[data-app="qd"]').forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); });
+    var grid = document.querySelector('.app-grid[data-app="p3"]');
     if (!grid) return;
     Object.keys(ICONS).forEach(function (k) {
       if (grid.querySelector('.app[data-app="' + k + '"]')) return;
@@ -135056,7 +135001,7 @@ html[data-theme="dark"] #mochi-msg-bubble .mmb-badge{border:0!important;}
 .mmb-topnav button:active{background:rgba(150,110,125,.14)}
 [data-theme="dark"] .mmb-topnav button{border-color:rgba(255,255,255,.3);background:rgba(30,30,30,.72);color:#e6cdd8}
 /* v955-3：桌面第二页歌词/歌名较长时，把日历调小并压掉多余间距，整页不上下滑动 */
-.page-slide.second{overflow-y:auto!important;overscroll-behavior-y:contain;}
+.page-slide.second{overflow-y:hidden!important;overscroll-behavior-y:none;}
 .page-slide.second #music-widget{margin-top:10px;margin-bottom:8px;min-height:180px;}
 .page-slide.second .mini-row{margin-bottom:8px;}
 .page-slide.second .mini-card[data-card-bg="cal"]{height:56px;padding:6px 12px;border-radius:16px;}
@@ -135170,7 +135115,7 @@ html.tablet .page-slide.second .mini-card[data-card-bg="cal"]{height:auto;min-he
 /* v956-1：第二页改弹性列，日历吃掉播放器与图标行之间的全部剩余高度；
    图标行由 __mochiAlign956 动态贴到第一页图标行的同一高度（只对齐高度，列数不变） */
 .page-slide.second{display:flex;flex-direction:column;
-  overflow-y:auto!important;overscroll-behavior-y:contain;}
+  overflow-y:hidden!important;overscroll-behavior-y:none;}
 .page-slide.second > #music-widget{flex:0 0 auto;height:auto;min-height:190px;
   margin-top:46px;margin-bottom:8px;justify-content:flex-start;}
 .page-slide.second > .mini-row{flex:1 1 auto;min-height:56px;
@@ -135234,7 +135179,7 @@ html.tablet .page-slide.second .mini-card[data-card-bg="cal"]{height:auto;min-he
    因此 Edge / Redmi K70E 这类带地址栏的矮视口也成立，不再依赖上方剩余空间。 */
 .page-slide.second{position:relative;}
 .page-slide.second > .app-grid.p2-grid{
-  position:absolute;left:0;right:0;top:464px;
+  position:absolute;left:0;right:0;top:384px;
   margin:0;z-index:2;
 }
 </style>
@@ -135254,8 +135199,8 @@ html.tablet .page-slide.second .mini-card[data-card-bg="cal"]{height:auto;min-he
       if (!g1 || !g2) return;
       /* 第一页图标行相对第一页顶部的高度＝第二页图标行应处的相对高度 */
       var T = g1.getBoundingClientRect().top - s1.getBoundingClientRect().top;
-      /* v964：撤销 v963 的 80px 上移——第二页 6 个图标与第一页严格对齐（用户反馈偏高不对称） */
-      var LIFT = 0;
+      /* v963：第二页 6 个图标整体上移 80px，避开底部组件遮挡（用户录屏实拍） */
+      var LIFT = 80;
       T = T - LIFT;
       var sh = s2.getBoundingClientRect().height;
       if (!(sh > 0 && T > 0 && T < sh)) return;
