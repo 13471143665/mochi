@@ -1,406 +1,4 @@
-; savePokePref(); renderPokeCard(); }
-});
-function pokeNewGroupAction() {
-window.openModal('新建拍一拍分组（当前为「' + pokeTabLabel(pokeMode) + '」）', '', (v) => {
-v = (v || '').trim();
-if (!v) { toast('请输入分组名'); return; }
-const groups = pokeUserGroups[pokeMode];
-if (groups.some(g => g[0] === v)) { toast('分组「' + v + '」已存在'); return; }
-groups.push([v, []]);
-pokeUserGroupsSave(pokeMode);
-pokeCurGroup = v;
-savePokePref();
-renderPokeCard();
-toast('已新建分组「' + v + '」');
-});
-}
-document.addEventListener('contact-switched', function () {
-try { pokeDirty.ta = false; pokeDirty.mine = false; pokeUserGroups.ta = pokeUserGroupsInit('ta'); pokeUserGroups.mine = pokeUserGroupsInit('mine'); pokeAdoptAllRerender(); } catch (e) {}
-try { if (pokeCard) pokeCard.hidden = true; } catch (e) {}
-});
-const morePoke = document.getElementById('more-poke');
-if (morePoke) {
-morePoke.addEventListener('click', (e) => {
-e.stopPropagation();
-openPokeCard();
-});
-}
-const rpsPanel = document.getElementById('chat-rps-panel');
-const rpsCloseBtn = document.getElementById('chat-rps-close');
-const rpsFsBtn = document.getElementById('rps-fs');
-let rpsIsFs = false;
-function rpsToggleFs() {
-if (!rpsPanel) return;
-rpsIsFs = !rpsIsFs;
-rpsPanel.classList.toggle('game-fs', rpsIsFs);
-if (rpsFsBtn) rpsFsBtn.textContent = rpsIsFs ? '⤢' : '⛶';
-}
-if (rpsFsBtn) rpsFsBtn.addEventListener('click', (e) => { e.stopPropagation(); rpsToggleFs(); });
-const rpsScoreEl = document.getElementById('rps-score');
-const rpsHintEl = document.getElementById('rps-hint');
-const rpsNameEl = document.getElementById('rps-partner-name');
-function rpsReadScore() {
-try { return JSON.parse(store.get('rps-score') || '{"w":0,"l":0,"d":0}'); }
-catch (e) { return { w: 0, l: 0, d: 0 }; }
-}
-function rpsWriteScore(s) { store.set('rps-score', JSON.stringify(s)); }
-function rpsRenderScore() {
-if (!rpsScoreEl) return;
-const s = rpsReadScore();
-rpsScoreEl.textContent = '胜 ' + s.w + ' · 负 ' + s.l + ' · 平 ' + s.d;
-}
-function openRpsPanel() {
-if (!rpsPanel) return;
-try { if (rpsIsFs) rpsToggleFs(); } catch (e) {}
-const pc = document.getElementById('poke-card'); if (pc) pc.hidden = true;
-const ep = document.getElementById('emoji-panel'); if (ep) ep.hidden = true;
-const askP = document.getElementById('chat-ask-panel'); if (askP) closeChatAskPanel();
-const cs = document.getElementById('chat-search'); if (cs) cs.hidden = true;
-const dv = document.getElementById('chat-divine-panel'); if (dv) dv.hidden = true;
-const dp = document.getElementById('chat-decision-panel'); if (dp) dp.hidden = true;
-if (window.closeAvlib) window.closeAvlib();
-if (morePanel) morePanel.hidden = true;
-if (rpsNameEl) rpsNameEl.textContent = chatPartnerName();
-if (rpsHintEl) rpsHintEl.textContent = '选择你要出的拳';
-rpsRenderScore();
-rpsPanel.hidden = false;
-}
-function closeRpsPanel() { if (rpsPanel) rpsPanel.hidden = true; }
-window.openRpsPanel = openRpsPanel;
-window.closeRpsPanel = closeRpsPanel;
-function rpsJudge(a, b) {
-if (a === b) return 0;
-if ((a === 'rock' && b === 'scissors') ||
-(a === 'scissors' && b === 'paper') ||
-(a === 'paper' && b === 'rock')) return 1;
-return -1;
-}
-function sendRps(mine) {
-closeRpsPanel();
-const mineName = { rock: '石头', scissors: '剪刀', paper: '布' }[mine] || '';
-addRec({ side: 'in', special: 'poke', text: '我出了 ' + mineName + '，等 TA 出拳…', nightAllow: true, rateAllow: true });
-showTyping();
-setTimeout(() => {
-hideTyping();
-const ta = ['rock', 'scissors', 'paper'][Math.floor(Math.random() * 3)];
-const judge = rpsJudge(mine, ta);
-const s = rpsReadScore();
-if (judge > 0) s.w++; else if (judge < 0) s.l++; else s.d++;
-rpsWriteScore(s);
-addRec({ side: 'in', special: 'rps', rpsMine: mine, rpsTa: ta, rpsResult: judge, nightAllow: true, rateAllow: true });
-try {
-const rpsWinFen = Math.random() < 0.3 ? 1314 : 520;
-const real = rpGameCoinGrant('rps', judge > 0 ? rpsWinFen : judge < 0 ? 520 : 130, 2600);
-if (real > 0) {
-const w = rpWalletGet();
-w.myBalance += real; w.systemBalance += real;
-rpWalletSet(w);
-try { if (window.giftCoinLedgerAdd) window.giftCoinLedgerAdd('earn', real, real, '石头剪刀布'); } catch (e2) {}
-setTimeout(() => addIn('🪙 双方心意币各 +¥' + (real / 100).toFixed(2), { special: 'poke', nightAllow: true, rateAllow: true }), randInt(800, 1600));
-}
-} catch (e) {}
-if (window.logFish) window.logFish();
-}, randInt(900, 1600));
-}
-const moreRps = document.getElementById('more-rps');
-if (moreRps) {
-moreRps.addEventListener('click', (e) => { e.stopPropagation(); openRpsPanel(); });
-}
-if (rpsCloseBtn) {
-rpsCloseBtn.addEventListener('click', (e) => { e.stopPropagation(); closeRpsPanel(); });
-}
-if (rpsPanel) {
-rpsPanel.querySelectorAll('.rps-choice').forEach(btn => {
-btn.addEventListener('click', (e) => {
-e.stopPropagation();
-const v = btn.dataset.rps;
-if (v) sendRps(v);
-});
-});
-}
-const rpPanel = document.getElementById('chat-rp-panel');
-const rpCloseBtn = document.getElementById('chat-rp-close');
-const rpNameEl = document.getElementById('rp-partner-name');
-const rpQixiTag = document.getElementById('rp-qixi-tag');
-const rpQixiSection = document.getElementById('rp-qixi-section');
-const rpRandVal = document.getElementById('rp-rand-val');
-const rpCustomInput = document.getElementById('rp-custom');
-const rpWishInput = document.getElementById('rp-wish');
-const rpSendBtn = document.getElementById('rp-send-btn');
-const rpSettingsBtn = document.getElementById('rp-settings-btn');
-const rpSettings = document.getElementById('rp-settings');
-const rpSettingsDone = document.getElementById('rp-settings-done');
-const rpScrollEl = rpPanel ? rpPanel.querySelector('.poke-card-scroll') : null;
-let rpSide = 'out';
-let rpPickedAmt = null;
-const QIXI_DATES = ['2024-08-10','2025-08-29','2026-08-19','2027-08-08','2028-08-26','2029-08-15','2030-08-04'];
-function isQixiToday() {
-const d = new Date();
-const k = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-return QIXI_DATES.indexOf(k) >= 0;
-}
-function openRpPanel() {
-if (!rpPanel) return;
-const pc = document.getElementById('poke-card'); if (pc) pc.hidden = true;
-const ep = document.getElementById('emoji-panel'); if (ep) ep.hidden = true;
-const askP = document.getElementById('chat-ask-panel'); if (askP) closeChatAskPanel();
-const cs = document.getElementById('chat-search'); if (cs) cs.hidden = true;
-const dv = document.getElementById('chat-divine-panel'); if (dv) dv.hidden = true;
-const dp = document.getElementById('chat-decision-panel'); if (dp) dp.hidden = true;
-const rpsP = document.getElementById('chat-rps-panel'); if (rpsP) rpsP.hidden = true;
-if (window.closeAvlib) window.closeAvlib();
-if (morePanel) morePanel.hidden = true;
-if (rpNameEl) rpNameEl.textContent = chatPartnerName();
-if (isQixiToday()) {
-if (rpQixiTag) rpQixiTag.hidden = false;
-if (rpQixiSection) { rpQixiSection.hidden = false; rpQixiSection.classList.add('qixi-today'); }
-if (rpWishInput) rpWishInput.placeholder = '七夕快乐';
-} else {
-if (rpQixiTag) rpQixiTag.hidden = true;
-if (rpQixiSection) { rpQixiSection.hidden = true; rpQixiSection.classList.remove('qixi-today'); }
-if (rpWishInput) rpWishInput.placeholder = '心意';
-}
-rpSide = 'out';
-rpPickedAmt = null;
-if (rpCustomInput) rpCustomInput.value = '';
-if (rpWishInput) rpWishInput.value = '';
-if (rpRandVal) rpRandVal.textContent = '';
-rpPanel.querySelectorAll('.rp-side').forEach(b => b.classList.toggle('sel', b.dataset.rpside === 'out'));
-rpPanel.querySelectorAll('.rp-amt').forEach(b => b.classList.remove('sel'));
-closeIme();
-rpRenderBalance();
-rpRenderCover();
-closeRpSettings();
-rpPanel.hidden = false;
-}
-function closeRpPanel() { if (rpPanel) rpPanel.hidden = true; closeRpSettings(); }
-function openRpSettings() {
-if (!rpSettings) return;
-if (window.csRpSettingsSync) { try { window.csRpSettingsSync(); } catch (e) {} }
-if (rpBalanceEl) rpBalanceEl.hidden = true;
-if (rpScrollEl) rpScrollEl.hidden = true;
-rpSettings.hidden = false;
-}
-function closeRpSettings() {
-if (!rpSettings) return;
-rpSettings.hidden = true;
-if (rpBalanceEl) rpBalanceEl.hidden = false;
-if (rpScrollEl) rpScrollEl.hidden = false;
-}
-if (rpSettingsBtn) rpSettingsBtn.addEventListener('click', (e) => { e.stopPropagation(); openRpSettings(); });
-if (rpSettingsDone) rpSettingsDone.addEventListener('click', (e) => { e.stopPropagation(); closeRpSettings(); });
-if (rpPanel) {
-rpPanel.querySelectorAll('.rp-side').forEach(btn => {
-btn.addEventListener('click', (e) => {
-e.stopPropagation();
-rpSide = btn.dataset.rpside || 'out';
-rpPanel.querySelectorAll('.rp-side').forEach(b => b.classList.toggle('sel', b === btn));
-rpRenderCover();
-});
-});
-rpPanel.querySelectorAll('.rp-amt').forEach(btn => {
-btn.addEventListener('click', (e) => {
-e.stopPropagation();
-const v = btn.dataset.rpamt;
-if (v === 'rand') {
-const r = Math.round(Math.random() * 20000 + 1) / 100;
-rpPickedAmt = r;
-if (rpRandVal) rpRandVal.textContent = '本次随机：¥' + r.toFixed(2);
-if (rpCustomInput) rpCustomInput.value = '';
-rpPanel.querySelectorAll('.rp-amt').forEach(b => b.classList.remove('sel'));
-btn.classList.add('sel');
-return;
-}
-rpPickedAmt = parseFloat(v);
-if (rpRandVal) rpRandVal.textContent = '';
-if (rpCustomInput) rpCustomInput.value = '';
-rpPanel.querySelectorAll('.rp-amt').forEach(b => b.classList.remove('sel'));
-btn.classList.add('sel');
-});
-});
-if (rpCustomInput) {
-rpCustomInput.addEventListener('input', () => {
-rpPanel.querySelectorAll('.rp-amt').forEach(b => b.classList.remove('sel'));
-if (rpRandVal) rpRandVal.textContent = '';
-});
-}
-}
-const RP_WALLET_KEY = 'gift-wallet';
-const RP_LEGACY_WALLET_KEY = 'rp-wallet';
-const RP_WALLET_DEFAULT_FEN = 52000;
-const RP_DAILY_PREFIX = 'ml2_rp_daily_';
-function rpWalletGet() {
-if (typeof window.giftWalletGet === 'function') return window.giftWalletGet();
-try {
-const w = JSON.parse(store.get(RP_WALLET_KEY) || '');
-if (typeof w.myBalance === 'number' && typeof w.systemBalance === 'number') {
-if (w.myBalance === 99999999 && w.systemBalance === 99999999) {
-const nw = { myBalance: RP_WALLET_DEFAULT_FEN, systemBalance: RP_WALLET_DEFAULT_FEN };
-store.set(RP_WALLET_KEY, JSON.stringify(nw));
-return nw;
-}
-return w;
-}
-} catch (e) {}
-let seed = { myBalance: RP_WALLET_DEFAULT_FEN, systemBalance: RP_WALLET_DEFAULT_FEN };
-try {
-const o = JSON.parse(store.get(RP_LEGACY_WALLET_KEY) || '');
-if (typeof o.myBalance === 'number' && typeof o.systemBalance === 'number') seed = { myBalance: o.myBalance, systemBalance: o.systemBalance };
-} catch (e) {}
-store.set(RP_WALLET_KEY, JSON.stringify(seed));
-return seed;
-}
-function rpWalletSet(w) {
-if (typeof window.giftWalletSet === 'function') { window.giftWalletSet(w); return; }
-store.set(RP_WALLET_KEY, JSON.stringify(w));
-}
-const RP_EXPIRY_MS = 24 * 60 * 60 * 1000;
-const RP_SPECIAL_FEN = [520, 5200, 52000, 520000, 1314, 131400]; // 5.2/52/520/5200/13.14/1314 元
-function rpDailyKey() { return RP_DAILY_PREFIX + rpLocalDay(); } // FIX 2026-09-25 #1256：日计数改本地日期键（UTC 口径「每天」实际早 8 点才翻篇；同 FIX 2026-09-16 游戏奖励口径，rpLocalDay 声明在下、函数整体提升）
-function rpDailyCount() {
-return Number(store.get(rpDailyKey())) || 0;
-}
-function rpDailyIncr() {
-const k = rpDailyKey();
-store.set(k, String((Number(store.get(k)) || 0) + 1));
-}
-function rpLocalDay() { const d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
-function rpGameCoinGrant(gameKey, fen, capFen) {
-if (!fen || fen <= 0) return 0;
-const k = 'ml2_coin_' + gameKey + '_' + rpLocalDay();
-const cur = Number(store.get(k)) || 0;
-if (cur >= capFen) return 0;
-const real = Math.min(fen, capFen - cur);
-store.set(k, String(cur + real));
-return real;
-}
-function rpCoinTxt(real, toTa) {
-return '🪙 ' + (toTa ? chatPartnerName() + ' 的心意币' : '我的心意币') + ' +¥' + (real / 100).toFixed(2);
-}
-function genRpAmount(systemBalanceFen) {
-let amt;
-if (Math.random() < 0.4) {
-amt = RP_SPECIAL_FEN[Math.floor(Math.random() * RP_SPECIAL_FEN.length)];
-} else if (Math.random() < 0.8) {
-const max = Math.min(5200000, systemBalanceFen); // 52000 元 = 5200000 分
-amt = Math.floor(Math.random() * max) + 1;
-} else {
-amt = Math.floor(Math.random() * systemBalanceFen) + 1;
-}
-return Math.min(amt, systemBalanceFen);
-}
-function rpStatusText(rec) {
-const st = rec.rpStatus || 'pending';
-if (st === 'received') return '已领取';
-if (st === 'expired') return '已过期·退回';
-if (st === 'returned') return '已退回';
-return rec.side === 'out' ? (window.taFit ? window.taFit('待TA领取') : '待TA领取') : '待领取'; // #1477：side 缺失的历史卡与渲染的「联系人 发出」同侧＝待我领取
-}
-function rpStatusCls(rec) {
-const st = rec.rpStatus || 'pending';
-if (st === 'received') return 'opened';
-if (st === 'expired' || st === 'returned') return 'expired';
-return '';
-}
-function rpPatchStatusInPlace(idx) {
-const rec = msgs[idx];
-if (!rec || rec.special !== 'redpacket') return false;
-if (!body) return false;
-const el = body.querySelector('.msg-rp[data-idx="' + idx + '"]');
-if (!el) return false;
-const card = el.querySelector('.msg-rp-card');
-if (!card) return false;
-card.classList.remove('opened', 'expired');
-const cls = rpStatusCls(rec);
-if (cls) card.classList.add(cls);
-const st = card.querySelector('.msg-rp-status');
-if (st) st.textContent = rpStatusText(rec);
-return true;
-}
-function rpDailyMax() {
-try { const v = parseInt(store.get('cs-rp-daily-max'), 10); if (isFinite(v) && v >= 0) return v; } catch (e) {}
-return 5;
-}
-function trySystemAutoSend() {
-if (window.nightModeActive && window.nightModeActive()) return;
-if (rateLimitFull()) return; // #1341：同一条口径补到总量限流——额度满时这一发压根不生成，别扣了钱再让卡片被闸拦掉（红包卡是唯一领取入口）
-const rpMax = rpDailyMax(); if (rpMax > 0 && rpDailyCount() >= rpMax) return; // FIX 2026-09-25 #1256：0＝不限是设置页承诺——旧式 max=0 时 0>=0 恒真＝自动红包被整日封死（同 trySystemAskMochi 的 askMax>0 守卫）
-let baseRate = 0.04;
-try { const ap = window.activeStore ? window.activeStore().get('cs-rp-auto-prob') : null; const pv = parseFloat(ap); if (pv !== null && isFinite(pv)) baseRate = Math.max(0, Math.min(100, pv)) / 100; } catch (e) {}
-const qixi = isQixiToday();
-if (qixi) baseRate *= 2;
-if (Math.random() >= baseRate) return;
-let amtFen, wish;
-if (qixi && Math.random() < 0.6) {
-const qixiPool = [777, 7777, 77777];
-if (qixiPool.length) {
-amtFen = pick(qixiPool);
-wish = pick(['七夕快乐', '七夕快乐呀', '宝宝七夕快乐', '今天七夕，给你花']);
-} else {
-amtFen = genRpAmount(5200000);
-wish = '七夕快乐';
-}
-} else {
-amtFen = genRpAmount(5200000);
-wish = pick(['心意', '给你花', '小礼物', '辛苦啦', '开心一下']);
-}
-if (amtFen < 1) return;
-const wallet = rpWalletGet();
-wallet.systemBalance -= amtFen;
-rpWalletSet(wallet);
-rpDailyIncr();
-const amt = amtFen / 100;
-const myCid = window.__activeCid || 'default';
-setTimeout(() => {
-if ((window.__activeCid || 'default') !== myCid) return;
-addIn('', { special: 'redpacket', rateAllow: true, rpAmount: amt, rpWish: wish, rpStatus: 'pending', rpTs: Date.now(), rpCover: rpCoverGet('in') ? 1 : 0 });
-if (window.logFish) window.logFish();
-}, randInt(800, 2000));
-}
-const ASK_DAILY_PREFIX = 'ml2_ask_daily_';
-function askDailyCount() {
-const k = ASK_DAILY_PREFIX + new Date().toISOString().slice(0, 10);
-return Number(store.get(k)) || 0;
-}
-function askDailyIncr() {
-const k = ASK_DAILY_PREFIX + new Date().toISOString().slice(0, 10);
-store.set(k, String((Number(store.get(k)) || 0) + 1));
-}
-function rpAskProbRate() {
-let v = NaN;
-try { v = parseFloat(store.get('cs-rp-ask-prob')); } catch (e) {}
-if (isFinite(v)) return Math.max(0, Math.min(100, v)) / 100;
-try { const p = JSON.parse((window.xyStore('xy-home-v2')).get('piggy-coin-prob') || 'null'); if (p && typeof p.ask === 'number') return Math.max(0, Math.min(1, p.ask)); } catch (e) {}
-return 0.04;
-}
-function rpAskDailyMax() {
-let v = NaN;
-try { v = parseInt(store.get('cs-rp-ask-daily-max'), 10); } catch (e) {}
-if (isFinite(v) && v >= 0) return v;
-try { const g = parseInt((window.xyStore('xy-home-v2')).get('piggy-coin-ask-limit'), 10); if (isFinite(g) && g >= 0) return g; } catch (e) {}
-return 0;
-}
-window.rpAskProbRate = rpAskProbRate;
-window.rpAskDailyMax = rpAskDailyMax;
-function trySystemAskMochi() {
-if (window.nightModeActive && window.nightModeActive()) return;
-if (rateLimitFull()) return; // #1341：同口径补到总量限流——askDailyIncr 与入账都发生在投递前，额度满时这一发不生成
-const askMax = rpAskDailyMax();
-if (askMax > 0 && askDailyCount() >= askMax) return;
-if (Math.random() >= rpAskProbRate()) return;
-const amtFen = genRpAmount(5200000);
-if (amtFen < 1) return;
-askDailyIncr();
-const wallet = rpWalletGet();
-wallet.systemBalance += amtFen;
-rpWalletSet(wallet);
-try { if (window.giftCoinLedgerAdd) window.giftCoinLedgerAdd('ask', 0, amtFen, 'TA自动申请'); } catch (e) {}
-const myCid = window.__activeCid || 'default';
-setTimeout(() => {
-if ((window.__activeCid || 'default') !== myCid) return;
-addRec({ side: 'in', special: 'askcoin', rateAllow: true, askFen: amtFen, askTs: Date.now() });
-saveMsgsNow();
-}, randInt(800, 2400));
+Int(800, 2400));
 }
 document.addEventListener('mochi-fg-resume', function () {
 try { setTimeout(function () { trySystemAskMochi(); }, randInt(2000, 6000)); } catch (e) {}
@@ -55515,4 +55113,301 @@ return true;
 }
 return false;
 }
-window
+window.giftBoxMarkClaimed = function (boxId, cid) {
+try { return boxMarkClaimed(cid || (window.__activeCid || 'default'), boxId); } catch (e) { return false; }
+};
+window.giftBoxLiveRefresh = function () {
+try { if (giftboxPage && !giftboxPage.hidden) renderBox(); } catch (e) {}
+};
+const GIFT_REPLY_GENERIC = ['哇，谢谢亲爱的～', '你怎么知道我想要这个！', '收到啦，超喜欢❤', '破费啦，我好好收着', '嘿嘿，被你宠到了', '这份我喜欢，收下啦', '已经摆进心意柜最上层了'];
+const GIFT_REPLY_WISH = ['我的心愿被你实现啦！', '真的买下啦…说好不让你乱花钱的', '许愿时没想过真能收到，谢谢～', '心愿单少了一件，开心值满格', '你记得我的心愿，这个最戳我'];
+function boxReplyDup(cid, boxId, who, text) {
+if (!boxId || !text) return false;
+try {
+const s = boxStoreFor(cid);
+let box = []; try { box = JSON.parse(s.get(BOX_KEY) || '[]'); } catch (e) { return false; }
+if (!Array.isArray(box)) return false;
+const want = who === 'me' ? 'me' : 'ta';
+for (let i = 0; i < box.length; i++) {
+const it = box[i];
+if (!it || it.id !== boxId) continue;
+const list = boxDedupeReplies(it.replies);
+const last = list.length ? list[list.length - 1] : null;
+if (last && last.who === want && String(last.text) === String(text) &&
+Math.abs(Date.now() - (Number(last.ts) || 0)) <= boxReplyDupWindow(want)) return true;
+return false;
+}
+} catch (e) {}
+return false;
+}
+function deliverGiftReply(cid, chatRec, txt, useChatStyle) {
+if (!txt) return false;
+const boxId = chatRec && chatRec.giftBoxId;
+const sameDesk = (window.__activeCid || 'default') === cid;
+if (boxId && boxReplyDup(cid, boxId, 'ta', txt)) return false;   // 这次投递已经投过 → 连聊天那条一起吞
+var wrote = false;
+if (sameDesk && window.chatGiftAttachReplyTo && chatRec) {
+try { wrote = window.chatGiftAttachReplyTo(cid, chatRec.ts, 'ta', txt, chatRec) === true; } catch (eRA) {}
+}
+try { if (!wrote && boxId) wrote = boxAttachReply(cid, boxId, 'ta', txt) === true; } catch (eRB) {}
+if (!wrote && !sameDesk && window.chatGiftAttachReplyTo && chatRec) {
+try { window.chatGiftAttachReplyTo(cid, chatRec.ts, 'ta', txt, chatRec); } catch (eRD) {}
+}
+try { if (boxId && sameDesk && window.giftBoxLiveRefresh) window.giftBoxLiveRefresh(); } catch (eRC) {}
+if (sameDesk) {
+if (useChatStyle && window.chatAddInTyped) window.chatAddInTyped(txt, { silent: true });
+else if (window.chatAddIn) window.chatAddIn(txt, { silent: true });
+} else if (window.chatAppendDeskRec) {
+window.chatAppendDeskRec(cid, { side: 'in', text: txt });
+}
+return true;
+}
+window.__giftDeliverReply = function (cid, chatRec, txt, useChatStyle) {
+try { return deliverGiftReply(cid || (window.__activeCid || 'default'), chatRec, txt, useChatStyle); } catch (e) { return false; }
+};
+function giftReplyFeedback(gift, chatRec) {
+const st = wlSettings();
+if (!st.giftReplyOn) return;
+if (Math.random() * 100 >= clampPct(st.giftReplyPct, 60)) return;
+let satisfied = false;
+try { satisfied = taWishIds().has(gift.id); } catch (e) {}
+const preset = function () { return pick(satisfied ? GIFT_REPLY_WISH : GIFT_REPLY_GENERIC); };
+const mode = clampMode(st.giftReplyMode, 1);
+const useChatStyle = mode === 1 || (mode === 2 && Math.random() < 0.4);
+const cid = window.__activeCid || 'default';
+setTimeout(function () {
+try {
+let txt = '';
+if (useChatStyle && window.genChatStyleReply) txt = String(window.genChatStyleReply() || '').trim();
+if (!txt) txt = preset();
+if (!txt) return;
+deliverGiftReply(cid, chatRec, txt, useChatStyle);
+} catch (e) {}
+}, randInt(900, 2400));
+}
+function buyAndSend(gift, side, wish) {
+const priceFen = Math.round((gift.price || 0) * 100);
+const w = walletGet();
+if (side === 'out') { w.myBalance -= priceFen; }
+else { w.systemBalance -= priceFen; }
+walletSet(w);
+const rec = { side: side, special: 'gift', rateAllow: true, giftId: gift.id, giftName: gift.name, giftEmoji: gift.emoji, giftImg: gift.img || '', giftPrice: gift.price, giftWish: wish, giftCat: gift.cat, ts: Date.now() };
+const entry = recordBox(gift, side, wish);
+if (entry && entry.id) rec.giftBoxId = entry.id;
+if (window.chatAddGift) window.chatAddGift(rec); else if (window.chatAddIn) window.chatAddIn('', { special: 'gift' });
+if (window.logFish) window.logFish();
+if (side === 'out') giftReplyFeedback(gift, rec);
+return true;
+}
+const AUTO_DAILY_PREFIX = 'ml2_gift_daily_';
+const SELF_DAILY_PREFIX = 'ml2_selfbuy_daily_';
+const WISHCHAT_DAILY_PREFIX = 'ml2_wishchat_daily_';
+function dayCount(prefix) { const s = store(); return Number(s && s.get(prefix + todayKey())) || 0; }
+function dayIncr(prefix) { const s = store(); if (s) s.set(prefix + todayKey(), String(dayCount(prefix) + 1)); }
+function deliverInGift(cid, gift, wish, delayMs) {
+setTimeout(function () {
+try {
+const rec = { side: 'in', special: 'gift', rateAllow: true, giftId: gift.id, giftName: gift.name, giftEmoji: gift.emoji, giftImg: gift.img || '', giftPrice: gift.price, giftWish: wish, giftCat: gift.cat, ts: Date.now() };
+if ((window.__activeCid || 'default') === cid) {
+const entry = recordBox(gift, 'in', wish);
+if (entry && entry.id) rec.giftBoxId = entry.id;
+if (window.chatAddGift) window.chatAddGift(rec);
+} else {
+const entryAt = recordBoxAt(cid, gift, 'in', wish);
+if (entryAt && entryAt.id) rec.giftBoxId = entryAt.id;
+if (window.chatAppendDeskRec) window.chatAppendDeskRec(cid, rec);
+}
+if (window.logFish) window.logFish();
+} catch (e) {}
+}, delayMs);
+}
+window.maybeAutoGift = function () {
+if (window.nightModeActive && window.nightModeActive()) return;
+const st = wlSettings();
+const myCid = window.__activeCid || 'default';
+const giftCapped = dayCount(AUTO_DAILY_PREFIX) >= 3;
+const selfCapped = dayCount(SELF_DAILY_PREFIX) >= 3;
+const gifts = giftsLoad(); if (!gifts.length) return;
+if (window.chatRateLimitFull && window.chatRateLimitFull()) return;
+if (st.wlOn && st.giftInOn && !giftCapped) {
+const myWl = wishLoad(WL_MY_KEY);
+if (myWl.length && Math.random() * 100 < st.wlBuyPct) {
+const item = pick(myWl);
+wishSave(WL_MY_KEY, myWl.filter(function (x) { return x.giftId !== item.giftId; }));
+const w1 = walletGet();
+w1.systemBalance -= Math.round((item.price || 0) * 100); walletSet(w1);
+dayIncr(AUTO_DAILY_PREFIX);
+deliverInGift(myCid, Object.assign({}, item, { id: item.giftId }), item.wish, randInt(1500, 4000));
+return;
+}
+}
+if (st.selfOn && !selfCapped && Math.random() * 100 < st.selfPct) {
+const w0 = walletGet();
+const affordable0 = gifts.filter(function (g) { return Math.round((g.price || 0) * 100) <= w0.systemBalance; });
+const gift0 = pick(affordable0.length ? affordable0 : gifts);
+const wish0 = gift0.wish || '送给自己';
+w0.systemBalance -= Math.round((gift0.price || 0) * 100); walletSet(w0);
+dayIncr(SELF_DAILY_PREFIX);
+setTimeout(function () {
+const chatRec = { side: 'in', special: 'gift', rateAllow: true, giftId: gift0.id, giftName: gift0.name, giftEmoji: gift0.emoji, giftImg: gift0.img || '', giftPrice: gift0.price, giftWish: wish0, giftCat: gift0.cat, giftSelf: 1, ts: Date.now() };
+if ((window.__activeCid || 'default') === myCid) {
+const entrySelf = recordBox(gift0, 'self', wish0);
+if (entrySelf && entrySelf.id) chatRec.giftBoxId = entrySelf.id; // #985：卡片与心意柜互指（同 buyAndSend）
+if (st.selfChatOn && window.chatAddGift) window.chatAddGift(chatRec);
+else toast(partnerName() + ' 给自己买了「' + gift0.name + '」，收进了 TA 的心意柜');
+} else {
+const entrySelfAt = recordBoxAt(myCid, gift0, 'self', wish0);
+if (entrySelfAt && entrySelfAt.id) chatRec.giftBoxId = entrySelfAt.id;
+if (st.selfChatOn && window.chatAppendDeskRec) window.chatAppendDeskRec(myCid, chatRec);
+}
+}, randInt(1500, 4000));
+return;
+}
+if (st.wlOn && Math.random() * 100 < st.wlAddPct) {
+const taWl = wishLoad(WL_TA_KEY);
+const has = {};
+taWl.forEach(function (x) { has[x.giftId] = 1; });
+const poolW = gifts.filter(function (g) { return !has[g.id]; });
+if (poolW.length) {
+const giftW = pick(poolW);
+taWl.unshift(wishSnap(giftW));
+wishSave(WL_TA_KEY, taWl.slice(0, WL_MAX));
+const quotaLeft = dayCount(WISHCHAT_DAILY_PREFIX) < st.wishChatDayMax;
+const pushed = !!(quotaLeft && st.wishChatOn && Math.random() * 100 < st.wishChatPct && wishChatPush(giftW));
+if (pushed) dayIncr(WISHCHAT_DAILY_PREFIX);
+else if (quotaLeft) toast(partnerName() + ' 把「' + giftW.name + '」加进了 TA 的心愿单\n市集下方「☆ 心愿单」可查看');
+try { syncWishBadge(); } catch (e) {}
+return;
+}
+}
+if (giftCapped) return;
+if (!st.giftInOn) return; // 总开关关闭＝禁止 TA 送我礼物（此开关的显式状态由 #585 wlSettingsUpgrade 迁移保证）
+if (Math.random() * 100 >= st.giftInPct) return;
+const w = walletGet();
+const affordable = gifts.filter(function (g) { return Math.round((g.price || 0) * 100) <= w.systemBalance; });
+const pool = affordable.length ? affordable : gifts;
+const gift = pick(pool);
+const wish = taWish(gift);
+const priceFen = Math.round((gift.price || 0) * 100);
+w.systemBalance -= priceFen; walletSet(w); dayIncr(AUTO_DAILY_PREFIX);
+deliverInGift(myCid, gift, wish, randInt(1500, 4000));
+};
+function openBuyDialog(gift, opts) {
+opts = opts || {};
+if (!window.openTCPanel) { toast('稍后再试'); return; }
+const catColor = CAT_COLOR[gift.cat] || '#f5f3fa';
+const html =
+'<div class="gb-preview" style="background:linear-gradient(160deg,' + catColor + ',var(--card-bg,#fff));">' +
+'<div class="gb-emoji">' + giftMedia(gift, 'gb-emoji-img') + '</div>' +
+'<div class="gb-name">' + esc(gift.name) + '</div>' +
+'<div class="gb-price">¥' + Number(gift.price || 0).toFixed(2) + '</div>' +
+'<div class="gb-desc">' + esc(gift.wish || '送给你') + '</div>' +
+'</div>' +
+'<div class="gb-wish-row">' +
+'<div class="gb-wish-label">写给 ' + esc(partnerName()) + ' 的话</div>' +
+'<textarea class="gb-wish" id="gb-wish" placeholder="写一句心意" maxlength="60">' + esc(gift.wish || '') + '</textarea>' +
+'</div>' +
+'<div class="gb-actions">' +
+'<button class="gb-cancel" id="gb-cancel" type="button">取消</button>' +
+(opts.fromTaWish ? '' : '<button class="gb-wishbtn" id="gb-wishbtn" type="button">' + (wishMyHas(gift.id) ? '✓ 已在心愿单' : '♡ 加入心愿单') + '</button>') +
+'<button class="gb-ok" id="gb-ok" type="button">送给 ' + esc(partnerName()) + '</button>' +
+'</div>' +
+'<div class="gb-tiny">' + (
+opts.fromTaWish
+? '这是 ' + esc(partnerName()) + ' 心愿单里的礼物，送出后自动从 TA 的心愿单移除，礼物进 TA 的心意柜'
+: (taWishIds().has(gift.id) // #588：同上，走记忆化集合
+? esc(partnerName()) + ' 正许愿想要这件——买下送出即心愿兑现，自动从 TA 的心愿单移除'
+: (wlSettings().giftInOn ? '加入心愿单只是许愿不花钱——' + esc(partnerName()) + ' 可能会买下它送你' : '加入心愿单只是许愿不花钱'))
+) + '</div>';
+window.openTCPanel(esc(gift.emoji) + ' ' + esc(gift.name), html);
+const wishEl = document.getElementById('gb-wish');
+const okBtn = document.getElementById('gb-ok');
+const cancelBtn = document.getElementById('gb-cancel');
+const wishBtn = document.getElementById('gb-wishbtn');
+if (wishBtn) wishBtn.addEventListener('click', function () {
+if (!wishMyAdd(gift)) { toast('已在心愿单里啦'); return; }
+wishBtn.textContent = '✓ 已在心愿单';
+toast('已加入我的心愿单');
+});
+let sentOnce = false;
+if (okBtn) okBtn.addEventListener('click', function () {
+if (sentOnce) return;
+const wish = (wishEl && wishEl.value || '').trim() || (gift.wish || '心意');
+sentOnce = true;
+if (buyAndSend(gift, 'out', wish)) {
+wishTaRemove(gift.id);
+closeTc(); if (!chatOnScreen()) toast('已送出');
+if (opts.onDone) { try { opts.onDone(); } catch (e) {} }
+}
+});
+if (cancelBtn) cancelBtn.addEventListener('click', closeTc);
+}
+let wishTab = 'my';
+function wishRowHtml(it, mode) {
+const col = CAT_COLOR[it.cat] || '#f5f3fa';
+const act = mode === 'my'
+? '<button class="wish-act del" data-wdel="' + esc(it.giftId) + '" type="button">移除</button>'
+: '<button class="wish-act" data-wbuy="' + esc(it.giftId) + '" type="button">送 TA</button>';
+return '<div class="wish-item">' +
+'<div class="wish-emoji" style="background:' + col + ';">' + giftMedia(it, 'wish-img') + '</div>' +
+'<div class="wish-info">' +
+'<div class="wish-name">' + esc(it.name) + '</div>' +
+'<div class="wish-price">¥' + Number(it.price || 0).toFixed(2) + '</div>' +
+'<div class="wish-wish">"' + esc(it.wish || '送给你') + '"</div>' +
+'</div>' + act +
+'</div>';
+}
+function renderWishPanel() {
+if (!window.openTCPanel) { toast('稍后再试'); return; }
+const my = wishLoad(WL_MY_KEY);
+const ta = wishLoad(WL_TA_KEY);
+const taNew = taWishUnread();
+const list = wishTab === 'my' ? my : ta;
+const stG = wlSettings();
+const hint = wishTab === 'my'
+? (taNew ? '有 ' + taNew + ' 条是 ' + esc(partnerName()) + ' 新许的愿——点上方「' + esc(partnerName()) + ' 的心愿单」这一栏看。\n' : '')
++ (stG.giftInOn
+? '在市集点开商品选「加入心愿单」即可许愿（不花钱）。' + esc(partnerName()) + ' 会按概率买下送你，礼物进「心意柜-收到的」并从心愿单移除；概率在「心意集市和心意柜设置」里可调。'
+: '在市集点开商品选「加入心愿单」即可许愿（不花钱）。「TA 送我礼物」总开关当前关闭，TA 不会买下心愿；想恢复去「心意集市和心意柜设置」打开。')
+: '这里是 ' + esc(partnerName()) + ' 许的愿望（TA 逛市集时也会按概率把想要的加进来，并有概率把这份心愿发一张卡片到聊天提醒你）。点「送 TA」买下送出：礼物进聊天和 TA 的心意柜-收到的，并自动从心愿单移除；市集里 TA 正许愿的商品也会标出来。';
+const emptyTxt = wishTab === 'my'
+? '心愿单还是空的<br>去心意市集挑一件，点「加入心愿单」'
+: (esc(partnerName()) + ' 还没许愿<br>TA 逛市集时会自己加进来');
+const html =
+'<div class="wish-tabs">' +
+'<button class="wish-tab' + (wishTab === 'my' ? ' sel' : '') + '" data-wtab="my" type="button">我的心愿单 (' + my.length + ')</button>' +
+'<button class="wish-tab' + (wishTab === 'ta' ? ' sel' : '') + '" data-wtab="ta" type="button">' + esc(partnerName()) + ' 的心愿单 (' + ta.length + ')' + (taNew ? '<i class="wish-badge">' + taNew + '</i>' : '') + '</button>' +
+'</div>' +
+'<div class="wish-hint">' + hint + '</div>' +
+(list.map(function (it) { return wishRowHtml(it, wishTab); }).join('') || '<div class="gift-empty">' + emptyTxt + '</div>') +
+'<div class="gs-help">【使用说明】<br>· 心愿单只是许愿，不花钱；TA 按概率买下送你后自动移除。<br>· 「TA 的心愿单」里的礼物可点「送 TA」买下送出（正常聊天送礼 + 心意柜记录）。<br>· TA 的相关行为可在「心意集市和心意柜设置」里开关与自定义概率。</div>';
+window.openTCPanel('心愿单', html);
+if (wishTab === 'ta') { taWishMarkSeen(); try { syncWishBadge(); } catch (e) {} }
+document.querySelectorAll('#tc-body [data-wtab]').forEach(function (b) {
+b.addEventListener('click', function () { wishTab = b.dataset.wtab; renderWishPanel(); });
+});
+document.querySelectorAll('#tc-body [data-wdel]').forEach(function (b) {
+b.addEventListener('click', function () {
+wishSave(WL_MY_KEY, wishLoad(WL_MY_KEY).filter(function (x) { return x.giftId !== b.dataset.wdel; }));
+renderWishPanel();
+});
+});
+document.querySelectorAll('#tc-body [data-wbuy]').forEach(function (b) {
+b.addEventListener('click', function () {
+const it = ta.find(function (x) { return x.giftId === b.dataset.wbuy; });
+if (!it) return;
+closeTc();
+openBuyDialog(Object.assign({}, it, { id: it.giftId }), { fromTaWish: true });
+});
+});
+}
+function openGiftSettings() {
+if (!window.openTCPanel) { toast('稍后再试'); return; }
+const st = wlSettings();
+const html =
+'<div class="gs-row"><div class="gs-lab">TA 送我礼物<span class="gs-sub">总开关，关闭后 TA 不会买礼物送你（心愿单兑现、随机送礼都停）；默认开启</span></div><div class="gs-switch' + (st.giftInOn ? ' on' : '') + '" data-gsw="giftInOn"></div></div>' +
+'<div class="gs-row"><div class="gs-lab">TA 送我礼物概率</div><div class="gs-numwrap"><input class="gs-num" data-gsn="giftInPct" type="number" min="0" max="100" inputmode="numeric" value="' + st.giftInPct + '"><span class="gs-pct">%</span></div></div>' +
+'<div class="gs-row"><div class="gs-lab">心愿单功能<span class="gs-sub">TA 买我的心愿单礼物送我 / TA 把想要的加进自己的心愿单</span></div><div class="gs-switch' + (st.wlOn ? ' on' : '') + '" data-gsw="wlOn"></div></div>' +
+'<div class="gs-row"><div class="gs-lab">TA 买下我的心愿单概率</div><div class="gs-numwrap"><input class="gs-num" data-gsn="wlBuyPct" type="number" min="0" max="100" inputmode="numeric" value="' + st.wlBuyPct + '"><span class="gs-pct">%</span></div></div>' +
+'<div class="gs-row"><div class="gs-lab">TA 加进自己心愿单概率</div><div class="gs-numwrap"><input class="gs-num" data-gsn="wlAddPct" type="number" min="0" max="100" inputmode="numeric" value="' + st.wlAddPct + '"><span class="gs-pct">%</span></div></div>' +
+'<div class="gs-row"><div class="gs-lab">TA 的心愿发到聊天<span class="gs-sub">TA 把商品加进自己心愿单时，按概率把这份
