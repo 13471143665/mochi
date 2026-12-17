@@ -38,7 +38,7 @@ var sources=[
 ];
 var txt=document.getElementById('txt'),fill=document.getElementById('fill');
 function setT(s){ try{ txt.textContent=s; }catch(e){} }
-var TOTAL=8090661, loaded=0;
+var TOTAL=8090645, loaded=0;
 function show(cur,got,len){
   var pct=Math.min(99,Math.round((loaded+got)/TOTAL*100));
   setT('加 载 中 '+pct+'%');
